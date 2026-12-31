@@ -1,0 +1,7 @@
+# Keep source, release scripts and byte-verified assets identical on Windows.
+* text=auto eol=lf
+licenses/** -text
+assets/data/** -text
+*.icns -text
+*.png -text
+*.wav -text

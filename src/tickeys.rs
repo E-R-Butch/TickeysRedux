@@ -4,7 +4,7 @@
 
 use std::collections::BTreeMap;
 use std::fs::File;
-use std::io::{BufReader, Seek};
+use std::io::{BufReader, Read, Seek};
 use std::path::Path;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -13,12 +13,23 @@ use crossbeam_channel::{Receiver, Sender, bounded, select_biased};
 use rodio::{Decoder, OutputStream, OutputStreamHandle, Source};
 use serde::{Deserialize, Serialize};
 
+#[cfg(windows)]
+mod wasapi;
+
 pub const MIN_PITCH: f32 = 0.25;
 pub const MAX_PITCH: f32 = 2.0;
 const PLAY_QUEUE_CAPACITY: usize = 64;
 const MAX_PLAY_AGE: Duration = Duration::from_millis(150);
 const AUDIO_RETRY_INITIAL_DELAY: Duration = Duration::from_secs(1);
 const AUDIO_RETRY_MAX_DELAY: Duration = Duration::from_secs(30);
+
+/// Stored volume is always a percentage, including small fractional values.
+pub fn normalize_volume_percent(raw: f32) -> f32 {
+    if !raw.is_finite() {
+        return 50.0;
+    }
+    raw.clamp(0.0, 100.0)
+}
 
 pub fn normalize_pitch(pitch: f32) -> f32 {
     if pitch.is_finite() {
@@ -72,6 +83,13 @@ impl AudioData {
         let path = path.as_ref();
         let file =
             BufReader::new(File::open(path).map_err(|e| format!("{}: {e}", path.display()))?);
+        Self::from_reader(file, path)
+    }
+
+    fn from_reader(
+        file: impl Read + Seek + Send + Sync + 'static,
+        path: &Path,
+    ) -> Result<Self, String> {
         // rodio's WAV adapter substitutes sample-read failures with silence and
         // calculates duration before our PCM checks. Validate the header and
         // every sample first, so corrupt resources cannot panic the worker or
@@ -189,13 +207,23 @@ pub enum SchemeStatus {
 pub struct AudioStatus {
     pub output: OutputStatus,
     pub scheme: SchemeStatus,
-    /// Successfully submitted to rodio, not proof of audible hardware output.
+    /// Accepted by the renderer. This does not prove audible hardware output.
     pub submitted_plays: u64,
 }
 
+enum SchemeSource {
+    Directory(String),
+    #[cfg(windows)]
+    Embedded,
+}
+
+// Generated from the source WAVs at build time. No extraction or temp files.
+#[cfg(windows)]
+include!(concat!(env!("OUT_DIR"), "/bundled_audio.rs"));
+
 struct SchemeRequest {
     generation: u64,
-    directory: String,
+    source: SchemeSource,
     scheme: AudioScheme,
 }
 
@@ -203,11 +231,13 @@ struct DesiredState {
     volume: f32,
     pitch: f32,
     generation: u64,
+    output_epoch: u64,
     scheme: Option<SchemeRequest>,
 }
 
 struct PlayRequest {
     generation: u64,
+    output_epoch: u64,
     keycode: u8,
     queued_at: Instant,
 }
@@ -234,6 +264,7 @@ fn audio_channels() -> (AudioController, WorkerChannels) {
         volume: 0.5,
         pitch: 1.0,
         generation: 0,
+        output_epoch: 0,
         scheme: None,
     }));
     let status = Arc::new(Mutex::new(AudioStatus {
@@ -266,10 +297,7 @@ pub fn spawn_audio_worker() -> Result<(AudioController, std::thread::JoinHandle<
                 channels,
                 AUDIO_RETRY_INITIAL_DELAY,
                 AUDIO_RETRY_MAX_DELAY,
-                || {
-                    RodioOutput::try_default()
-                        .map(|output| Box::new(output) as Box<dyn AudioOutput>)
-                },
+                open_output,
             );
         })
         .map_err(|e| e.to_string())?;
@@ -277,7 +305,26 @@ pub fn spawn_audio_worker() -> Result<(AudioController, std::thread::JoinHandle<
 }
 
 trait AudioOutput {
-    fn play(&self, audio: &AudioData, volume: f32, speed: f32) -> Result<(), String>;
+    fn play(
+        &self,
+        audio: &AudioData,
+        volume: f32,
+        speed: f32,
+        queued: Instant,
+    ) -> Result<bool, String>;
+
+    fn failures(&self) -> Receiver<String> {
+        crossbeam_channel::never()
+    }
+}
+
+fn open_output() -> Result<Box<dyn AudioOutput>, String> {
+    #[cfg(windows)]
+    match wasapi::Output::open() {
+        Ok(output) => return Ok(Box::new(output)),
+        Err(error) => eprintln!("WASAPI effects stream unavailable, trying rodio: {error}"),
+    }
+    RodioOutput::try_default().map(|output| Box::new(output) as Box<dyn AudioOutput>)
 }
 
 struct RodioOutput {
@@ -287,6 +334,18 @@ struct RodioOutput {
 
 impl RodioOutput {
     fn try_default() -> Result<Self, String> {
+        // On Windows avoid rodio's fallback to a different endpoint (for
+        // example, speakers when the user's headset is temporarily busy).
+        #[cfg(windows)]
+        let (stream, handle) = {
+            use rodio::cpal::traits::HostTrait;
+            let device = rodio::cpal::default_host()
+                .default_output_device()
+                .ok_or("No default playback device")?;
+            OutputStream::try_from_device(&device)
+                .map_err(|error| format!("Open default audio device: {error}"))?
+        };
+        #[cfg(not(windows))]
         let (stream, handle) = OutputStream::try_default()
             .map_err(|error| format!("OutputStream::try_default failed: {error}"))?;
         Ok(Self {
@@ -297,9 +356,10 @@ impl RodioOutput {
 }
 
 impl AudioOutput for RodioOutput {
-    fn play(&self, audio: &AudioData, volume: f32, speed: f32) -> Result<(), String> {
+    fn play(&self, audio: &AudioData, volume: f32, speed: f32, _: Instant) -> Result<bool, String> {
         self.handle
             .play_raw(audio.source().amplify(volume).speed(speed))
+            .map(|()| true)
             .map_err(|error| format!("play_raw failed: {error}"))
     }
 }
@@ -348,7 +408,15 @@ fn decode_scheme(request: SchemeRequest) -> Result<LoadedScheme, String> {
         .scheme
         .files
         .iter()
-        .map(|file| AudioData::from_file(Path::new(&request.directory).join(file)))
+        .map(|file| match &request.source {
+            SchemeSource::Directory(dir) => AudioData::from_file(Path::new(dir).join(file)),
+            #[cfg(windows)]
+            SchemeSource::Embedded => {
+                let bytes = bundled_wav(&request.scheme.name, file)
+                    .ok_or_else(|| format!("Missing bundled WAV: {file}"))?;
+                AudioData::from_reader(std::io::Cursor::new(bytes), Path::new(file))
+            }
+        })
         .collect::<Result<Vec<_>, _>>()?;
     Ok(LoadedScheme {
         generation: request.generation,
@@ -359,6 +427,7 @@ fn decode_scheme(request: SchemeRequest) -> Result<LoadedScheme, String> {
 
 struct PlayerState {
     output: Option<Box<dyn AudioOutput>>,
+    output_epoch: u64,
     scheme: Option<LoadedScheme>,
     volume: f32,
     pitch: f32,
@@ -368,6 +437,7 @@ impl PlayerState {
     fn new() -> Self {
         Self {
             output: None,
+            output_epoch: 0,
             scheme: None,
             volume: 0.5,
             pitch: 1.0,
@@ -418,7 +488,10 @@ impl PlayerState {
         let Some(scheme) = self.scheme.as_ref() else {
             return Ok(false);
         };
-        if request.generation != scheme.generation || request.queued_at.elapsed() > MAX_PLAY_AGE {
+        if request.generation != scheme.generation
+            || request.output_epoch != self.output_epoch
+            || request.queued_at.elapsed() > MAX_PLAY_AGE
+        {
             return Ok(false);
         }
         let Some(audio) = scheme
@@ -431,11 +504,11 @@ impl PlayerState {
         let Some(output) = self.output.as_ref() else {
             return Ok(false);
         };
-        if let Err(error) = output.play(audio, self.volume, self.pitch) {
+        let result = output.play(audio, self.volume, self.pitch, request.queued_at);
+        if result.is_err() {
             self.output = None;
-            return Err(error);
         }
-        Ok(true)
+        result
     }
 }
 
@@ -448,12 +521,32 @@ fn audio_worker_with_factory<F>(
     F: FnMut() -> Result<Box<dyn AudioOutput>, String>,
 {
     let mut player = PlayerState::new();
+    let mut failures = crossbeam_channel::never();
     let mut retry = RetrySchedule::new(Instant::now(), retry_initial_delay, retry_max_delay);
     loop {
         player.apply_settings(&channels);
+        let epoch = channels
+            .desired
+            .lock()
+            .expect("audio settings lock")
+            .output_epoch;
+        if player.output_epoch != epoch {
+            // Only the audio worker ever drops a stream. A reset leaves the
+            // decoded scheme and user settings intact and invalidates old keys.
+            player.output = None;
+            failures = crossbeam_channel::never();
+            player.output_epoch = epoch;
+            retry.reset(Instant::now());
+        }
         if player.output.is_none() && retry.is_due(Instant::now()) {
-            match create_output() {
+            let result = create_output();
+            let desired = channels.desired.lock().expect("audio settings lock");
+            if desired.output_epoch != epoch {
+                continue;
+            }
+            match result {
                 Ok(output) => {
+                    failures = output.failures();
                     player.output = Some(output);
                     channels.status.lock().expect("audio status lock").output = OutputStatus::Ready;
                     retry.reset(Instant::now());
@@ -476,12 +569,21 @@ fn audio_worker_with_factory<F>(
         };
         select_biased! {
             recv(channels.wake_rx) -> wake => { if wake.is_err() { break; } }
+            recv(failures) -> failure => {
+                let error = failure.unwrap_or_else(|_| "Audio renderer stopped".into());
+                player.output = None;
+                failures = crossbeam_channel::never();
+                channels.status.lock().expect("audio status lock").output = OutputStatus::Retrying(error);
+                retry.reset(Instant::now());
+                retry.record_failure(Instant::now());
+            }
             recv(channels.play_rx) -> request => {
                 let Ok(request) = request else { break; };
                 match player.play(request) {
                     Ok(true) => channels.status.lock().expect("audio status lock").submitted_plays += 1,
                     Ok(false) => {},
                     Err(error) => {
+                        failures = crossbeam_channel::never();
                         eprintln!("audio worker: {error}; rebuilding output");
                         channels.status.lock().expect("audio status lock").output = OutputStatus::Retrying(error);
                         retry.reset(Instant::now());
@@ -498,6 +600,7 @@ pub struct Tickeys {
     schemes: Vec<AudioScheme>,
     audio: AudioController,
     generation: u64,
+    output_epoch: u64,
 }
 
 impl Tickeys {
@@ -506,10 +609,20 @@ impl Tickeys {
             schemes,
             audio,
             generation: 0,
+            output_epoch: 0,
         }
     }
 
     pub fn load_scheme(&mut self, directory: &str, name: &str) -> Result<(), String> {
+        self.select_scheme(SchemeSource::Directory(directory.into()), name)
+    }
+
+    #[cfg(windows)]
+    pub fn load_bundled_scheme(&mut self, name: &str) -> Result<(), String> {
+        self.select_scheme(SchemeSource::Embedded, name)
+    }
+
+    fn select_scheme(&mut self, source: SchemeSource, name: &str) -> Result<(), String> {
         let scheme = self
             .schemes
             .iter()
@@ -523,13 +636,24 @@ impl Tickeys {
             desired.generation = self.generation;
             desired.scheme = Some(SchemeRequest {
                 generation: self.generation,
-                directory: directory.into(),
+                source,
                 scheme,
             });
             self.audio.status.lock().expect("audio status lock").scheme = SchemeStatus::Loading;
         }
         let _ = self.audio.wake_tx.try_send(());
         Ok(())
+    }
+
+    /// Coalesces endpoint and wake notifications independently of key traffic.
+    pub fn reconnect_output(&mut self) {
+        self.output_epoch = self.output_epoch.wrapping_add(1);
+        {
+            let mut desired = self.audio.desired.lock().expect("audio settings lock");
+            desired.output_epoch = self.output_epoch;
+            self.audio.status.lock().expect("audio status lock").output = OutputStatus::Starting;
+        }
+        let _ = self.audio.wake_tx.try_send(());
     }
 
     pub fn set_volume(&mut self, volume: f32) {
@@ -559,6 +683,7 @@ impl Tickeys {
     pub fn handle_keydown(&self, keycode: u8) {
         let _ = self.audio.play_tx.try_send(PlayRequest {
             generation: self.generation,
+            output_epoch: self.output_epoch,
             keycode,
             queued_at: Instant::now(),
         });
@@ -583,15 +708,21 @@ mod tests {
     type RecordedPlay = (usize, f32, f32);
     struct RecordingOutput(Sender<RecordedPlay>);
     impl AudioOutput for RecordingOutput {
-        fn play(&self, audio: &AudioData, volume: f32, pitch: f32) -> Result<(), String> {
+        fn play(
+            &self,
+            audio: &AudioData,
+            volume: f32,
+            pitch: f32,
+            _: Instant,
+        ) -> Result<bool, String> {
             self.0.send((audio.samples.len(), volume, pitch)).unwrap();
-            Ok(())
+            Ok(true)
         }
     }
 
     struct FailingOutput;
     impl AudioOutput for FailingOutput {
-        fn play(&self, _: &AudioData, _: f32, _: f32) -> Result<(), String> {
+        fn play(&self, _: &AudioData, _: f32, _: f32, _: Instant) -> Result<bool, String> {
             Err("simulated device loss".into())
         }
     }
@@ -736,7 +867,7 @@ mod tests {
             let directory = root(&scheme.name);
             let loaded = decode_scheme(SchemeRequest {
                 generation: 1,
-                directory: directory.clone(),
+                source: SchemeSource::Directory(directory.clone()),
                 scheme,
             })
             .unwrap();
@@ -859,6 +990,116 @@ mod tests {
         let mut request = channels.play_rx.recv().unwrap();
         request.queued_at = Instant::now() - MAX_PLAY_AGE - Duration::from_millis(1);
         assert!(!player.play(request).unwrap());
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn embedded_sounds_match_the_source_packs_and_key_overrides() {
+        let mut count = 0;
+        let mut special = 0;
+        for scheme in schemes() {
+            let loaded = decode_scheme(SchemeRequest {
+                generation: 1,
+                source: SchemeSource::Embedded,
+                scheme: scheme.clone(),
+            })
+            .unwrap();
+            for (index, file) in scheme.files.iter().enumerate() {
+                let original =
+                    AudioData::from_file(Path::new(&root(&scheme.name)).join(file)).unwrap();
+                let embedded = &loaded.data[index];
+                assert_eq!(embedded.channels, original.channels);
+                assert_eq!(embedded.sample_rate, original.sample_rate);
+                assert_eq!(embedded.samples.as_ref(), original.samples.as_ref());
+                count += 1;
+            }
+            for (&key, &index) in &scheme.key_audio_map {
+                assert!(
+                    matches!(key, 36 | 49 | 51),
+                    "add a Windows key translation for {key}"
+                );
+                assert_eq!(loaded.scheme.sound_index(key), Some(index as usize));
+                special += 1;
+            }
+        }
+        assert_eq!((count, special), (53, 16));
+    }
+
+    #[test]
+    fn a_route_change_during_open_discards_only_the_superseded_keys() {
+        let (audio, channels) = audio_channels();
+        let mut engine = Tickeys::new(schemes(), audio);
+        engine.load_scheme(&root("bubble"), "bubble").unwrap();
+        engine.set_volume(0.15);
+        let (opening, opened) = bounded(2);
+        let (release, gate) = bounded(1);
+        let (tx, rx) = crossbeam_channel::unbounded();
+        let timeout = Duration::from_secs(5);
+        let worker = std::thread::spawn(move || {
+            let mut serial = 0;
+            audio_worker_with_factory(channels, Duration::ZERO, Duration::ZERO, move || {
+                serial += 1;
+                opening.send(serial).unwrap();
+                if serial == 1 {
+                    gate.recv_timeout(timeout).unwrap();
+                }
+                Ok(Box::new(RecordingOutput(tx.clone())) as Box<dyn AudioOutput>)
+            });
+        });
+        assert_eq!(opened.recv_timeout(timeout).unwrap(), 1);
+        engine.handle_keydown(36);
+        for _ in 0..8 {
+            engine.reconnect_output();
+        }
+        engine.set_pitch(1.5);
+        release.send(()).unwrap();
+        assert_eq!(opened.recv_timeout(timeout).unwrap(), 2);
+        engine.handle_keydown(0);
+        let expected = AudioData::from_file(Path::new(&root("bubble")).join("1.wav")).unwrap();
+        let play = rx.recv_timeout(timeout).unwrap();
+        assert_eq!(play, (expected.samples.len(), 0.15, 1.5));
+        drop(engine);
+        worker.join().unwrap();
+        assert!(rx.is_empty());
+        assert!(opened.is_empty());
+    }
+
+    #[test]
+    fn an_async_device_failure_rebuilds_without_needing_a_probe_key() {
+        struct Lost(Receiver<String>);
+        impl AudioOutput for Lost {
+            fn play(&self, _: &AudioData, _: f32, _: f32, _: Instant) -> Result<bool, String> {
+                panic!("stale output used");
+            }
+            fn failures(&self) -> Receiver<String> {
+                self.0.clone()
+            }
+        }
+        let (audio, channels) = audio_channels();
+        let mut engine = Tickeys::new(schemes(), audio);
+        engine.load_scheme(&root("bubble"), "bubble").unwrap();
+        let (fail, failures) = bounded(1);
+        let (open, ready) = bounded(2);
+        let (tx, rx) = bounded(2);
+        let worker = std::thread::spawn(move || {
+            let mut first = Some(failures);
+            audio_worker_with_factory(channels, Duration::ZERO, Duration::ZERO, move || {
+                open.send(()).unwrap();
+                if let Some(channel) = first.take() {
+                    Ok(Box::new(Lost(channel)) as Box<dyn AudioOutput>)
+                } else {
+                    Ok(Box::new(RecordingOutput(tx.clone())) as Box<dyn AudioOutput>)
+                }
+            });
+        });
+        let timeout = Duration::from_secs(5);
+        ready.recv_timeout(timeout).unwrap();
+        fail.send("device invalidated".to_owned()).unwrap();
+        ready.recv_timeout(timeout).unwrap();
+        engine.test_sound();
+        assert!(rx.recv_timeout(timeout).is_ok());
+        drop(engine);
+        worker.join().unwrap();
     }
 
     #[test]

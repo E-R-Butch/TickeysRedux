@@ -16,15 +16,17 @@ def publish_artifact(source, destination):
     """
     source, destination = Path(source), Path(destination)
     destination.parent.mkdir(parents=True, exist_ok=True)
-    with tempfile.NamedTemporaryFile(prefix=".tickeys-artifact-", dir=destination.parent,
-                                     delete=False) as staged:
-        staging_path = Path(staged.name)
-        try:
+    staged = tempfile.NamedTemporaryFile(prefix=".tickeys-artifact-", dir=destination.parent,
+                                        delete=False)
+    staging_path = Path(staged.name)
+    try:
+        with staged:
             with source.open("rb") as stream:
                 shutil.copyfileobj(stream, staged)
             staged.flush()
             os.fsync(staged.fileno())
-            shutil.copymode(source, staging_path)
-            os.link(staging_path, destination)
-        finally:
-            staging_path.unlink()
+        # Windows must close the staging handle before linking or unlinking.
+        shutil.copymode(source, staging_path)
+        os.link(staging_path, destination)
+    finally:
+        staging_path.unlink()

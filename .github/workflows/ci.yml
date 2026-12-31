@@ -46,3 +46,27 @@ jobs:
       - name: Verify local App Bundle
         if: matrix.toolchain == 'stable'
         run: ./scripts/package_app.sh
+
+  windows:
+    runs-on: windows-2025
+    timeout-minutes: 20
+    strategy:
+      matrix:
+        toolchain: [stable, "1.85.0"]
+    env:
+      RUSTUP_TOOLCHAIN: ${{ matrix.toolchain }}-x86_64-pc-windows-msvc
+      PYTHONUTF8: "1"
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Install Rust
+        run: rustup toolchain install $env:RUSTUP_TOOLCHAIN --profile minimal --component rustfmt --component clippy
+      - name: Test the engine, embedded WAVs and Windows input mapping
+        run: cargo test --all-targets --locked
+      - name: Clippy
+        if: matrix.toolchain == 'stable'
+        run: cargo clippy --all-targets --locked -- -D warnings
+      - name: Verify a local x64 package and its notices
+        if: matrix.toolchain == 'stable'
+        run: python scripts/package_windows.py

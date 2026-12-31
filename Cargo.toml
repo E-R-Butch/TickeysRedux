@@ -1,12 +1,34 @@
 [package]
 name = "tickeys-redux"
 version = "1.0.8"
-description = "Tickeys Redux — mechanical keyboard sound effects for macOS (arm64 native)"
+description = "Tickeys Redux — local typing sounds for macOS and Windows"
+default-run = "tickeys-redux"
 authors = ["应元东 <ying@yingDev.com>", "Sinclair Liu <@sinclair>"]
 edition = "2024"
 rust-version = "1.85"
 
 [dependencies]
+rodio = { version = "0.20.1", default-features = false, features = ["wav"] }
+hound = "3.5.1"
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+crossbeam-channel = "0.5"
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61.2", features = [
+    "Win32_Foundation", "Win32_Globalization", "Win32_Graphics_Gdi",
+    "Win32_Security", "Win32_System_LibraryLoader", "Win32_System_Registry",
+    "Win32_System_Threading", "Win32_System_Performance", "Win32_UI_Controls", "Win32_UI_HiDpi",
+    "Win32_UI_Input", "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_Shell",
+    "Win32_UI_WindowsAndMessaging",
+] }
+windows = { version = "0.54.0", features = [
+    "implement", "Win32_Media_Audio",
+    "Win32_Foundation", "Win32_Media_Multimedia", "Win32_Security",
+    "Win32_System_Com", "Win32_System_Threading", "Win32_UI_Shell_PropertiesSystem",
+] }
+
+[target.'cfg(target_os = "macos")'.dependencies]
 objc2 = "0.6.0"
 objc2-foundation = { version = "0.3.0", default-features = false, features = [
     "std", "NSBundle", "NSGeometry", "NSNotification", "NSObject", "NSString", "NSUserDefaults",
@@ -37,11 +59,6 @@ objc2-app-kit = { version = "0.3.0", default-features = false, features = [
     "NSWindow",
     "NSWorkspace",
 ] }
-rodio = { version = "0.20.1", default-features = false, features = ["wav"] }
-hound = "3.5.1"
-serde = { version = "1.0", features = ["derive"] }
-serde_json = "1.0"
-crossbeam-channel = "0.5"
 
 [lib]
 name = "tickeys_lib"
