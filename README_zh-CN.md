@@ -16,6 +16,8 @@ Tickeys Redux 源自应元东的 [Tickeys](https://github.com/yingDev/Tickeys)�
 
 在 Windows 10 1607 及以上版本或 Windows 11 的 x64 系统上，双击 `Tickeys Redux.exe` 即可使用。全部 53 个 WAV 已嵌入程序。分发时请保留旁边的 `Notices` 许可证文件夹。
 
+![Windows 版设置窗口，当前选中机械键盘](docs/windows-settings.png)
+
 - 点击音效方案可以试听。音量和音调实时生效，音调范围为 0.25× 至 2.00×。「暂停音效」会停止接收键盘事件，此时仍可手动试听。
 - 关闭窗口后程序留在系统托盘。点击图标或再次启动即可打开设置。右键菜单可切换音效、调整音量和音调、重新连接设备或退出。
 - 声音跟随系统默认播放设备。程序优先使用 WASAPI 共享模式的音效通道，设备不支持时由 rodio 在同一默认设备上尝试播放。

@@ -16,6 +16,13 @@ Key-down events select local WAV samples. The app never constructs typed text, s
 
 Run `Tickeys Redux.exe` on Windows 10 (1607+) or 11 x64. All 53 WAVs are embedded. Keep the `Notices` folder with the executable when redistributing it.
 
+<details>
+<summary>Windows settings preview (Simplified Chinese)</summary>
+
+![Windows settings with Mechanical selected](docs/windows-settings.png)
+
+</details>
+
 - Select a sound to preview it. Adjust volume and pitch (0.25×–2.00×). **Pause** unregisters keyboard input. **Test sound** still works.
 - Closing the window keeps the app in the notification area. Click its icon or launch again to open settings. Right-click for quick controls, **Reconnect audio** and **Quit**.
 - The app follows the default playback device. It uses shared-mode WASAPI for effects and falls back to rodio on the same default endpoint if the effects stream cannot open.

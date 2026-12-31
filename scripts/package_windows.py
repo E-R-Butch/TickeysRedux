@@ -26,11 +26,28 @@ def output(*args):
     return subprocess.check_output(args, cwd=ROOT, encoding="utf-8").strip()
 
 
+def compiler_config(target):
+    # Panic locations in dependencies otherwise include the builder's home
+    # directory. Keep these defaults local to packaging, with Cargo's usual
+    # RUSTFLAGS precedence for users who supply their own toolchain flags.
+    paths = (
+        (Path(os.environ.get("CARGO_HOME", Path.home() / ".cargo")), "/cargo"),
+        (Path(os.environ.get("RUSTUP_HOME", Path.home() / ".rustup")), "/rustup"),
+        (ROOT, "/tickeys"),
+    )
+    flags = [f"--remap-path-prefix={path.absolute()}={name}" for path, name in paths]
+    flags.append("-Cstrip=symbols")
+    if target.endswith("-gnu"):
+        flags.append("-Clink-arg=-Wl,--no-insert-timestamp")
+    return f"target.{target}.rustflags = {json.dumps(flags, ensure_ascii=False)}"
+
+
 def build(target):
     subprocess.run(["cargo", "fetch", "--locked", "--target", target], cwd=ROOT, check=True)
     subprocess.run([sys.executable, "-X", "utf8", "scripts/generate_audio_assets.py", "--check"],
                    cwd=ROOT, check=True)
-    messages = output("cargo", "build", "--release", "--locked", "--target", target,
+    messages = output("cargo", "--config", compiler_config(target), "build",
+                      "--release", "--locked", "--target", target,
                       "--bin", "tickeys-redux", "--message-format=json-render-diagnostics")
     for line in messages.splitlines():
         item = json.loads(line)
