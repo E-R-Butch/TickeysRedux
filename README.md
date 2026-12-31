@@ -16,10 +16,12 @@ Key-down events select local WAV samples. The app never constructs typed text, s
 
 Run `Tickeys Redux.exe` on Windows 10 (1607+) or 11 x64. All 53 WAVs are embedded. Keep the `Notices` folder with the executable when redistributing it.
 
+The settings window uses native Win32 controls with a Fluent Design appearance drawn by Direct2D and DirectWrite. It follows the Windows theme, accent color and animation settings. On supported Windows 11 systems, the window uses Mica when transparency is enabled. Use Tab to move between controls and the arrow keys to switch sound packs or adjust a slider.
+
 <details>
 <summary>Windows settings preview (Simplified Chinese)</summary>
 
-![Windows settings with Mechanical selected](docs/windows-settings.png)
+![Windows settings with Bubble selected](docs/windows-settings.png)
 
 </details>
 

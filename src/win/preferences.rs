@@ -124,7 +124,7 @@ pub fn set_at_login(enabled: bool) -> io::Result<()> {
     } else {
         return Ok(());
     };
-    if result != ERROR_SUCCESS && !(result == ERROR_FILE_NOT_FOUND && !enabled) {
+    if result != ERROR_SUCCESS && (enabled || result != ERROR_FILE_NOT_FOUND) {
         return Err(io::Error::from_raw_os_error(result as i32));
     }
     Ok(())

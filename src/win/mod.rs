@@ -1,8 +1,11 @@
 //! Native Windows desktop entry point. Only the message-loop thread touches
 //! the view or settings. Raw key events are never converted into text.
+mod art;
+mod draw;
 mod endpoints;
 mod input;
 mod preferences;
+mod theme;
 mod tray;
 mod view;
 
@@ -31,6 +34,7 @@ const REFRESH: usize = 1;
 const SAVE: usize = 2;
 const ROUTE: usize = 3;
 const RETRY_TRAY: usize = 4;
+const MOTION: usize = 5;
 const SHOW: u32 = 101;
 const QUIT: u32 = 102;
 const PAUSE: u32 = 103;
@@ -41,6 +45,7 @@ const PITCH: u32 = 107;
 const HIDE: u32 = 108;
 const ABOUT: u32 = 109;
 const RECONNECT: u32 = 110;
+const BACK: u32 = 111;
 const PACK: u32 = 200;
 const GAIN: u32 = 300;
 const SPEED: u32 = 400;
@@ -148,10 +153,15 @@ impl App {
     }
 
     fn show(&self) {
+        self.show_page(false);
+    }
+
+    fn show_page(&self, about: bool) {
         if !self.listening.get() && !self.model.borrow().prefs.paused {
             self.update_input();
         }
         self.sync();
+        self.view.set_page(about);
         unsafe {
             ShowWindow(self.hwnd, SW_RESTORE);
             SetForegroundWindow(self.hwnd);
@@ -273,6 +283,8 @@ impl App {
     fn command(&self, id: u32) {
         match id {
             SHOW => self.show(),
+            BACK => self.view.set_page(false),
+            2 if self.view.about.get() => self.view.set_page(false),
             HIDE | 2 => self.hide(), // IDCANCEL / Escape
             QUIT => unsafe {
                 DestroyWindow(self.hwnd);
@@ -300,16 +312,7 @@ impl App {
                 }
                 self.view.startup();
             }
-            ABOUT => {
-                let text = self.lang.t(
-                    "键盘音效在本机播放，不记录输入内容。\n\n原作  应元东 · yingDev\n维护  Sinclair Liu\n\n关闭窗口后保留在托盘，右键图标即可退出。\n许可证与音效来源见随附的 Notices 文件夹。",
-                    "Sounds play locally. Typed text is never stored.\n\nOriginal by Ying Yuandong · yingDev\nMaintained by Sinclair Liu\n\nClose to tray. Right-click the tray icon to quit.\nSee Notices for licenses and audio credits.");
-                message(
-                    self.hwnd,
-                    &format!("Tickeys Redux  {}\n\n{text}", env!("CARGO_PKG_VERSION")),
-                    MB_ICONINFORMATION,
-                );
-            }
+            ABOUT => self.show_page(true),
             i if (PACK..PACK + self.schemes.len() as u32).contains(&i) => {
                 let pack = &self.schemes[(i - PACK) as usize];
                 self.change(|m| {
@@ -343,16 +346,16 @@ impl App {
             }
             WM_COMMAND if wp >> 16 == BN_CLICKED as usize => self.command((wp & 0xffff) as u32),
             WM_HSCROLL if lp != 0 => self.view.slider(self, lp as HWND),
-            WM_PAINT => self.view.paint(self),
+            WM_PAINT => self.view.paint(None),
+            WM_PRINTCLIENT if wp != 0 => self.view.paint(Some(wp as _)),
             WM_ERASEBKGND => return Some(1),
-            WM_DRAWITEM if lp != 0 => {
-                // SAFETY: owner-draw controls send a DRAWITEMSTRUCT valid for this call.
-                self.view
-                    .draw_button(self, unsafe { &*(lp as *const DRAWITEMSTRUCT) });
-                return Some(1);
-            }
-            WM_CTLCOLORSTATIC | WM_CTLCOLORBTN => {
-                return Some(self.view.background(wp as _, lp as HWND));
+            WM_THEMECHANGED
+            | WM_SETTINGCHANGE
+            | WM_SYSCOLORCHANGE
+            | WM_DWMCOLORIZATIONCOLORCHANGED
+            | WM_DWMCOMPOSITIONCHANGED => {
+                self.view.refresh_theme();
+                return None;
             }
             WM_DPICHANGED if lp != 0 => {
                 // SAFETY: WM_DPICHANGED supplies the suggested monitor rectangle.
@@ -364,6 +367,7 @@ impl App {
                 REFRESH => self.view.refresh_status(self),
                 SAVE => self.save(),
                 RETRY_TRAY => self.install_icon(),
+                MOTION => self.view.animate(),
                 ROUTE => {
                     unsafe {
                         KillTimer(hwnd, ROUTE);
@@ -521,9 +525,10 @@ fn run_loop() -> Result<(), String> {
     if hwnd.is_null() {
         return Err(std::io::Error::last_os_error().to_string());
     }
+    let lang = Language::system();
     let app = Box::new(App {
         hwnd,
-        lang: Language::system(),
+        lang,
         schemes,
         model: RefCell::new(Model { prefs, engine }),
         file,
@@ -533,7 +538,7 @@ fn run_loop() -> Result<(), String> {
         has_icon: Cell::new(false),
         taskbar_created: unsafe { RegisterWindowMessageW(w!("TaskbarCreated")) },
         watch: RefCell::new(None),
-        view: view::View::new(hwnd),
+        view: view::View::new(hwnd, lang)?,
     });
     unsafe {
         SetWindowLongPtrW(
@@ -551,7 +556,7 @@ fn run_loop() -> Result<(), String> {
                     0 => return Ok(()),
                     _ => {}
                 }
-                if IsDialogMessageW(hwnd, &msg) == 0 {
+                if !app.view.navigate(&app, &msg) && IsDialogMessageW(hwnd, &msg) == 0 {
                     TranslateMessage(&msg);
                     DispatchMessageW(&msg);
                 }
