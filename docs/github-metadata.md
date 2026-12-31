@@ -4,7 +4,7 @@ Use this metadata on the GitHub repository page so the project is discoverable o
 
 ## Description
 
-Native Apple Silicon menu bar app that brings mechanical keyboard sounds back to modern macOS.
+Local typing sounds for macOS and Windows, built in Rust with native menu bar and system tray controls.
 
 ## Website
 
@@ -13,6 +13,9 @@ https://github.com/E-R-Butch/TickeysRedux/releases
 ## Topics
 
 - macos
+- windows
+- wasapi
+- system-tray
 - rust
 - keyboard-sounds
 - mechanical-keyboard
@@ -27,8 +30,11 @@ https://github.com/E-R-Butch/TickeysRedux/releases
 
 ```sh
 gh repo edit E-R-Butch/TickeysRedux \
-  --description "Native Apple Silicon menu bar app that brings mechanical keyboard sounds back to modern macOS." \
+  --description "Local typing sounds for macOS and Windows, built in Rust with native menu bar and system tray controls." \
   --homepage "https://github.com/E-R-Butch/TickeysRedux/releases" \
+  --add-topic windows \
+  --add-topic wasapi \
+  --add-topic system-tray \
   --add-topic macos \
   --add-topic rust \
   --add-topic keyboard-sounds \

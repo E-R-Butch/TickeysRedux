@@ -1,5 +1,6 @@
 ## 1.0.8 — source complete, not yet published
 
+- Add Cream and Scissor, two synthesized keyboard packs with eight ordinary key sounds each and dedicated samples for Space, Backspace and Return. The current source includes 10 packs and 75 WAVs.
 - Recheck Input Monitoring at launch, activation, opening Preferences, wake and event-tap invalidation. Defer failed-tap rebuilding to the main thread; limit the system permission request to once per launch and keep Preferences usable.
 - Share menu/Preferences state, use the engine's `0.25x–2.0x` pitch range, show fractional volume and scheme display names, and add audio/input status plus independent Test Sound.
 - Separate latest settings from the bounded key queue, decode schemes on the audio worker, share PCM storage, and discard superseded requests and stale events.

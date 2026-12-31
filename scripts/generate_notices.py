@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Generate/check bundled dependency notices from the offline, locked macOS graph.
+"""Generate/check notices from a locked Cargo graph (macOS by default).
 
 Run cargo fetch once before using this script on a new machine. This generator
 never fetches license text or resolves unlocked dependencies over the network.
@@ -43,14 +43,14 @@ def safe_path(base, relative):
     return result
 
 
-def load_metadata(metadata_path):
+def load_metadata(metadata_path, target=TARGET):
     if metadata_path:
         return json.loads(Path(metadata_path).read_text(encoding="utf-8"))
     command = [
         "cargo", "metadata", "--offline", "--locked", "--format-version", "1",
-        "--filter-platform", TARGET,
+        "--filter-platform", target,
     ]
-    result = subprocess.run(command, cwd=ROOT, capture_output=True, text=True)
+    result = subprocess.run(command, cwd=ROOT, capture_output=True, encoding="utf-8")
     if result.returncode:
         raise ValueError("Offline cargo metadata failed:\n" + result.stderr.strip())
     return json.loads(result.stdout)
@@ -190,14 +190,14 @@ def source_notices(package, lock_checksums, upstream, upstream_contents):
     return notices
 
 
-def render_notice(entries):
+def render_notice(entries, target=TARGET):
     lines = [
         "# Third-party notices", "",
         "Tickeys Redux includes the following dependencies and sound assets.",
         "The project's own license is in [LICENSE](LICENSE).", "",
         "## Dependency licenses", "",
         f"This inventory covers the {len(entries)} transitive normal and build dependencies",
-        f"resolved by Cargo.lock for `{TARGET}`. Build dependencies are included",
+        f"resolved by Cargo.lock for `{target}`. Build dependencies are included",
         "for completeness; this table does not claim that all are linked into the executable.",
         "License expressions below preserve the package metadata, including alternative",
         "licenses and additional conditions. Full supplied texts, copyright notices and",
@@ -216,14 +216,23 @@ def render_notice(entries):
         "", "### Source provenance", "",
         "[dependencies.json](licenses/dependencies.json) records the exact package versions,",
         "registry sources and SHA-256 digest of every bundled notice. Texts supplied by",
-        "crates are checked against the fetched crate's Cargo checksums. Supplemental",
-        "texts for crates which omitted license files are pinned in",
-        "[upstream/sources.json](licenses/upstream/sources.json).", "",
-        "The objc2 family declares its licenses in an upstream LICENSE.md rather than",
-        "shipping complete license texts in each crate. We preserve that declaration,",
-        "including its Apple SDK licensing discussion, and the official license texts",
-        "it links. No missing copyright holder or year has been invented. The included",
-        "SOURCE-NOTICE files distinguish package author metadata from copyright notices.", "",
+        "crates are checked against the fetched crate's Cargo checksums." + (
+            " Supplemental" if target == TARGET else ""
+        ),
+    ])
+    if target == TARGET:
+        lines.extend([
+            "texts for crates which omitted license files are pinned in",
+            "[upstream/sources.json](licenses/upstream/sources.json).", "",
+            "The objc2 family declares its licenses in an upstream LICENSE.md rather than",
+            "shipping complete license texts in each crate. We preserve that declaration,",
+            "including its Apple SDK licensing discussion, and the official license texts",
+            "it links. No missing copyright holder or year has been invented. The included",
+            "SOURCE-NOTICE files distinguish package author metadata from copyright notices.", "",
+        ])
+    else:
+        lines.append("")
+    lines.extend([
         "## Rust standard library and runtime", "",
         "The standard library and runtime supplied by the actual build toolchain are",
         "documented in [Rust copyright and notices](licenses/rust-runtime/COPYRIGHT.html).",
@@ -254,6 +263,14 @@ def render_notice(entries):
         "documented separately; this dependency inventory makes no additional audio",
         "licensing claims.", "",
         "## Reproducing this inventory", "",
+    ])
+    if target != TARGET:
+        lines.extend([
+            f"Run `python scripts/package_windows.py --target {target}` on Windows.",
+            "The packager checks the locked archives before copying their license texts.", "",
+        ])
+        return "\n".join(lines).encode("utf-8")
+    lines.extend([
         "After fetching the locked Cargo dependencies, run",
         "`python3 scripts/generate_notices.py` from the source checkout.",
         "`python3 scripts/generate_notices.py --check` verifies cached source text digests",
@@ -263,7 +280,7 @@ def render_notice(entries):
     return "\n".join(lines).encode("utf-8")
 
 
-def expected_outputs(metadata):
+def expected_outputs(metadata, triple=TARGET):
     upstream, upstream_contents = load_upstream()
     lock_checksums = locked_checksums()
     entries, outputs = [], {}
@@ -283,7 +300,7 @@ def expected_outputs(metadata):
             "license": package["license"], "source": package["source"], "files": files,
         })
     outputs[LICENSES / "dependencies.json"] = json_bytes(entries)
-    outputs[ROOT / "THIRD_PARTY_NOTICES.md"] = render_notice(entries)
+    outputs[ROOT / "THIRD_PARTY_NOTICES.md"] = render_notice(entries, triple)
     return entries, outputs
 
 

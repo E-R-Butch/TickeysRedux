@@ -9,7 +9,10 @@ permissions:
 
 jobs:
   verify:
-    runs-on: macos-15
+    # Use separate hosted pools for native push tests and cross-build PR
+    # checks. If GitHub never allocates an arm64 host, a rerun can use Intel.
+    # In both cases the shipped binary and verified bundle must be arm64.
+    runs-on: ${{ (github.event_name == 'pull_request' || github.run_attempt > 1) && 'macos-15-intel' || 'macos-15' }}
     timeout-minutes: 20
     strategy:
       matrix:
@@ -22,7 +25,10 @@ jobs:
         with:
           persist-credentials: false
       - name: Install Rust
-        run: rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --component rustfmt --component clippy
+        run: |
+          uname -m
+          rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --component rustfmt --component clippy
+          rustup target add aarch64-apple-darwin
       - name: Fetch locked sources for offline license verification
         run: cargo fetch --locked
       - name: Check formatting
@@ -40,9 +46,33 @@ jobs:
         run: cargo clippy --all-targets --locked -- -D warnings
       - name: Build arm64
         run: |
-          rustup target add aarch64-apple-darwin
+          cargo check --tests --locked --target aarch64-apple-darwin
           cargo build --release --locked --target aarch64-apple-darwin
           test "$(lipo -archs target/aarch64-apple-darwin/release/tickeys-redux)" = arm64
       - name: Verify local App Bundle
         if: matrix.toolchain == 'stable'
         run: ./scripts/package_app.sh
+
+  windows:
+    runs-on: windows-2025
+    timeout-minutes: 20
+    strategy:
+      matrix:
+        toolchain: [stable, "1.85.0"]
+    env:
+      RUSTUP_TOOLCHAIN: ${{ matrix.toolchain }}-x86_64-pc-windows-msvc
+      PYTHONUTF8: "1"
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Install Rust
+        run: rustup toolchain install $env:RUSTUP_TOOLCHAIN --profile minimal --component rustfmt --component clippy
+      - name: Test the engine, embedded WAVs and Windows input mapping
+        run: cargo test --all-targets --locked
+      - name: Clippy
+        if: matrix.toolchain == 'stable'
+        run: cargo clippy --all-targets --locked -- -D warnings
+      - name: Verify a local x64 package and its notices
+        if: matrix.toolchain == 'stable'
+        run: python scripts/package_windows.py

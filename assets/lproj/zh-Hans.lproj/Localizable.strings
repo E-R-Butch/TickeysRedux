@@ -56,6 +56,8 @@
 "Cherry_G80_3000" = "合成脆响";
 "Cherry_G80_3494" = "合成闷响";
 "starwars" = "合成太空";
+"cream" = "奶油轴";
+"scissor" = "剪刀脚";
 
 /* Console */
 "launching" = "Tickeys Redux 启动中…";

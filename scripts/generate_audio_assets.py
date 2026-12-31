@@ -20,7 +20,12 @@ DATA = ROOT / "assets" / "data"
 RATE = 44_100
 BASE_SEED = 0x5449434B
 PEAK = 0.55
+# Total squared amplitude referenced to 100 ms. This keeps a longer tail
+# from making a key louder and gives the brighter pack a gentler level.
+RMS_100_MS = {"cream": 0.070, "scissor": 0.050}
 GENERATED = {
+    "cream": "Cream",
+    "scissor": "Scissor",
     "typewriter": "Synth Typewriter",
     "sword": "Synth Blades",
     "Cherry_G80_3000": "Synth Click",
@@ -58,9 +63,102 @@ def pulse(t, frequency, decay, delay=0.0):
     return math.sin(math.tau * frequency * t) * math.exp(-t / decay)
 
 
-def synthesize(scheme, filename, index):
-    path = f"{scheme}/{filename}"
-    seed = seed_for(path)
+def keyboard_press(scheme, filename, seed):
+    """Excite the case and moving parts separately with short contact bursts."""
+    soft = scheme == "cream"
+    rng = noise_stream(seed)
+    # A long key has a larger cavity and contacts a pair of stabilizers.
+    size = {"space.wav": 1.42, "enter.wav": 1.24, "backspace.wav": 1.14}.get(filename, 1.0)
+    pitch = (1.0 + 0.028 * next(rng)) / size
+    travel = (9.8 if soft else 6.4) + 1.9 * next(rng)
+    lift = (57.0 if soft else 46.0) + 13.5 * next(rng)
+    duration = lift + (84 if soft else 65) * size
+    values = [0.0] * round(duration * RATE / 1000)
+    # Onset and decay (ms), case coupling, keycap coupling. The finger lands
+    # before the switch bottoms out. A softer rebound models the key return.
+    hits = [
+        (0.45, 0.9, 0.17, 0.37),
+        (travel * 0.64, 0.42, 0.09, 0.18 if soft else 0.52),
+        (travel, 0.78 if soft else 0.4, 1.0, 0.74),
+        (travel + 2.83 + 1.2 * next(rng), 1.2, 0.34, 0.35),
+        (travel + 3.83, 13.4, 0.055, 0.055),
+        (lift - 5.1, 3.3, 0.08, 0.14),
+        (lift, 0.56, 0.24, 0.52),
+        (lift + 2.66, 1.0, 0.14, 0.19),
+    ]
+    if size > 1.0:
+        hits.extend([
+            (travel - 0.73, 0.49, 0.34, 0.46),
+            (travel + 4.2 * size, 1.18, 0.48, 0.42),
+            (lift + 2.6, 0.58, 0.14, 0.20),
+        ])
+
+    # Inharmonic modes (Hz, e-folding time in ms, relative energy amplitude).
+    # Low Q keeps the click percussive, with no sustained pitched note.
+    case = (
+        (119, 8.4, 0.81), (190, 6.8, 0.89), (319, 5.4, 0.68), (476, 4.6, 0.75),
+        (632, 4.5, 0.74), (802, 3.7, 0.86), (1039, 3.68, 0.77), (1286, 3.5, 0.74),
+    )
+    cap = (
+        (1412, 2.5, 0.66), (1695, 2.4, 0.69), (1952, 1.9, 0.72),
+        (2320, 1.7, 0.52), (3057, 1.4, 0.5), (3662, 1.2, 0.30),
+        (4765, 0.9, 0.26), (6071, 0.78, 0.22), (7357, 0.65, 0.21),
+    )
+    for shell, modes in ((True, case), (False, cap)):
+        speed = (0.82 if soft else 1.23) * (pitch ** 0.52 if shell else pitch)
+        gain = 1.0 if soft else (0.78 if shell else 1.28)
+        for hz, decay, level in modes:
+            force = [0.0] * len(values)
+            for start, ms, body, click in hits:
+                first = round((start + 0.16 * next(rng) + (0.3 if shell else 0)) * RATE / 1000)
+                strength = (body if shell else click) * (1.0 + 0.22 * next(rng))
+                tau = ms * RATE / 1000
+                for i in range(min(round(7 * tau), len(values) - first)):
+                    force[first + i] += strength * next(rng) * math.exp(-i / tau)
+            # Second-order resonator with zeros at DC and Nyquist. Normalize
+            # the energy of each mode so one resonant mode cannot dominate.
+            frequency = hz * speed * (1.0 + 0.042 * next(rng))
+            lifetime = decay * (1.0 if soft else 0.82) * (1.0 + 0.14 * next(rng))
+            radius = math.exp(-1000 / (RATE * lifetime))
+            a = 2 * radius * math.cos(math.tau * frequency / RATE)
+            b = radius * radius
+            x1 = x2 = y1 = y2 = 0.0
+            for i, x in enumerate(force):
+                y2, y1 = y1, x - x2 + a * y1 - b * y2
+                x2, x1 = x1, x
+                force[i] = y1
+            weight = gain * level * (1.0 + 0.15 * next(rng))
+            scale = weight / math.sqrt(sum(x * x for x in force))
+            for i, sample in enumerate(force):
+                values[i] += scale * sample
+    # Broadband surface contact from key guides, rolling off the top octave.
+    scratch = [0.0] * len(values)
+    for start, ms, _, cap_gain in hits:
+        first = round(start * RATE / 1000)
+        tau = 0.76 * ms * RATE / 1000
+        filtered = 0.0
+        for i in range(min(round(7 * tau), len(values) - first)):
+            filtered += 0.53 * (next(rng) - filtered)
+            scratch[first + i] += cap_gain * filtered * math.exp(-i / tau)
+    level = (0.69 if soft else 1.28) / math.sqrt(sum(x * x for x in scratch))
+    for i, s in enumerate(scratch):
+        values[i] += s * level
+
+    # Feed-forward reflections from the desk and case. Unequal spacing and
+    # decreasing gain keep these from turning into an audible pitched echo.
+    dry = values.copy()
+    for delay, level in ((2.64, 0.24), (6.27, -0.18), (9.85, 0.15),
+                         (13.1, -0.12), (18.62, 0.11), (24.6, -0.085),
+                         (31.22, -0.064), (42.8, 0.036)):
+        offset = round(delay * RATE / 1000)
+        for i in range(offset, len(values)):
+            values[i] += dry[i - offset] * level
+    # Round off narrow spikes before matching energy across the keys.
+    bound = 7.5 * math.sqrt(sum(x * x for x in values) / (0.1 * RATE))
+    return [math.tanh(x / bound) for x in values]
+
+
+def synthesize_legacy(scheme, filename, index, seed):
     variation = 0.94 + (seed % 1201) / 10_000
     duration = {
         "typewriter": 0.16,
@@ -126,16 +224,27 @@ def synthesize(scheme, filename, index):
             v = math.sin(phase + 0.9 * math.sin(math.tau * 71 * t))
             v *= math.exp(-t / 0.046)
             v += 0.08 * high_noise * math.exp(-t / 0.012)
-        # Short fades eliminate discontinuities at file boundaries.
-        fade_in = min(1.0, i / 44)
-        fade_out = min(1.0, (frames - 1 - i) / 441)
-        values.append(v * fade_in * fade_out)
+        values.append(v)
+    return values
+
+
+def synthesize(scheme, filename, index):
+    seed = seed_for(f"{scheme}/{filename}")
+    if scheme in RMS_100_MS:
+        values = keyboard_press(scheme, filename, seed)
+    else:
+        values = synthesize_legacy(scheme, filename, index, seed)
+    frames = len(values)
     # Remove DC using the same fade envelope, retaining zero-valued endpoints.
     weights = [min(1.0, i / 44) * min(1.0, (frames - 1 - i) / 441)
                for i in range(frames)]
+    values = [value * weight for value, weight in zip(values, weights)]
     dc = sum(values) / sum(weights)
     values = [value - dc * weight for value, weight in zip(values, weights)]
     scale = PEAK * 32767 / max(abs(value) for value in values)
+    if scheme in RMS_100_MS:
+        rms = math.sqrt(sum(x * x for x in values) / (0.1 * RATE))
+        scale = min(scale, 32767 * RMS_100_MS[scheme] / rms)
     pcm = [round(value * scale) for value in values]
     output = io.BytesIO()
     with wave.open(output, "wb") as wav:
@@ -198,7 +307,8 @@ def main():
                 if args.check:
                     if not target.exists() or target.read_bytes() != content:
                         mismatches.append(rel)
-                else:
+                elif not target.exists() or target.read_bytes() != content:
+                    target.parent.mkdir(exist_ok=True)
                     target.write_bytes(content)
             else:
                 content = target.read_bytes()
@@ -212,6 +322,7 @@ def main():
         "generator": "scripts/generate_audio_assets.py",
         "base_seed": BASE_SEED,
         "generated_peak_target": PEAK,
+        "rms_100_ms_targets": RMS_100_MS,
         "assets": entries,
     }
     serialized = json.dumps(manifest, indent=2, ensure_ascii=False) + "\n"
@@ -222,7 +333,7 @@ def main():
         if mismatches:
             raise SystemExit("Audio assets differ: " + ", ".join(mismatches))
     else:
-        path.write_text(serialized)
+        path.write_bytes(serialized.encode("utf-8"))
     print(f"{'Verified' if args.check else 'Generated'} {generated_count} synthetic WAVs; "
           f"inventoried {len(entries)} total WAVs.")
 

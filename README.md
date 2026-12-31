@@ -1,42 +1,62 @@
 # Tickeys Redux
 
-Native Apple Silicon menu bar app with local typing sounds for modern macOS.
+Local typing sounds for **Windows x64** and **Apple Silicon Macs**.
 
-[English](README.md) | [中文](README_zh-CN.md)
+English | [简体中文](README_zh-CN.md) · [Windows](#windows) · [macOS](#macos) · [Releases](https://github.com/E-R-Butch/TickeysRedux/releases)
 
 ![Tickeys Redux preview](docs/hero.svg)
 
-**Free, open source, local-only. No microphone. No telemetry. No cloud.**
+Tickeys Redux brings [Ying Yuandong's Tickeys](https://github.com/yingDev/Tickeys) to two native desktops. Both builds share a Rust audio engine, volume and pitch controls, and **10 sound packs**.
 
-**Source version: 1.0.8.** Implementation is complete in this tree; official signing and publication have not been performed. See [v1.0.8 notes and remaining acceptance checks](docs/release-v1.0.8.md).
+Try **Cream** for a soft, deep keystroke or **Scissor** for a crisp laptop tap. Each has eight ordinary key sounds and separate samples for Space, Backspace and Enter. You can also choose Mechanical, Bubble, Drum, Synth Click, Synth Thock, Synth Typewriter, Synth Blades or Synth Space.
 
-[Download from Releases](https://github.com/E-R-Butch/TickeysRedux/releases) · [Build from source](#building-the-app-bundle) · [中文说明](README_zh-CN.md)
+Key-down events select local WAV samples. The app never constructs typed text, stores keystrokes or sends them over the network. Playback uses no microphone, telemetry or cloud service.
 
-Tickeys Redux is a modern macOS port of [Tickeys](https://github.com/yingDev/Tickeys) by Ying Yuandong. It keeps the playful typing feedback of the original app, but rebuilds the runtime for Apple Silicon with Rust, objc2, rodio, CoreAudio, a menu-bar controller, and a native Preferences window.
+**Source version 1.0.8.** Windows support is available in this source tree. The existing macOS release and signing notes apply to the Mac build.
 
-> **Apple Silicon only.** This project targets arm64 Macs. Intel Mac users should use the [original Tickeys](https://github.com/yingDev/Tickeys).
+## Windows
 
-## Why Try It
+Run `Tickeys Redux.exe` on Windows 10 (1607+) or 11 x64. All 75 WAVs are embedded. Keep the `Notices` folder with the executable when redistributing it.
 
-- **Instant typing feedback** with eight bundled schemes: Bubble, Drum, Mechanical, Synth Click, Synth Thock, Synth Space, Synth Blades, and Synth Typewriter. The five synthetic packs replace 32 recordings whose redistribution terms could not be established; the other 21 recordings retain their original licenses.
-- **Native controls**: switch schemes, adjust volume and pitch from the menu bar, or use the three-tab Preferences window.
-- **Privacy-respecting by design**: uses macOS Input Monitoring to detect key events, not a microphone.
-- **No background web services**: no telemetry, cloud sync, analytics, or update beacon.
-- **Modern native stack**: Rust 2024, objc2, rodio, CoreAudio, and an auditable app bundle script.
-- **Classic Tickeys spirit**: preserves the original fun while removing legacy dylib dependencies.
+The settings window uses native Win32 controls with a Fluent Design appearance drawn by Direct2D and DirectWrite. It follows the Windows theme, accent color and animation settings. On supported Windows 11 systems, the window uses Mica when transparency is enabled. Use Tab to move between controls and the arrow keys to switch sound packs or adjust a slider.
 
-## Demo
+<details>
+<summary>Windows settings preview (Simplified Chinese)</summary>
 
-The app lives quietly in the menu bar. Pick a sound scheme, set volume and pitch, then type. Each key-down event plays a short local WAV sample immediately. Preferences also contains Sound, General, and About tabs.
+![Windows settings with the playable Cream keyboard](docs/windows-settings.png)
 
-```text
-Menu bar -> Sound Scheme -> Bubble / Drum / Mechanical / Synth Click
-                           Synth Thock / Synth Space / Synth Blades / Synth Typewriter
-Menu bar -> Volume       -> 25% / 50% / 75% / 100%
-Menu bar -> Pitch        -> 0.5x / 0.75x / 1.0x / 1.5x / 2.0x
+</details>
+
+- Click **Sound** to choose a pack. Cream is the default for a fresh Windows profile. Previous selections are preserved. Click individual keys or use **Preview** to hear a short typing sequence. The keyboard highlights physical presses only when the settings window is in front.
+- Adjust volume and pitch (0.25×–2.00×). **Pause** unregisters keyboard input. Manual previews still work.
+- Closing the window keeps the app in the notification area. Click its icon or launch again to open settings. Right-click for quick controls, **Reconnect audio** and **Quit**.
+- The app follows the default playback device. It uses shared-mode WASAPI for effects and falls back to rodio on the same default endpoint if the effects stream cannot open.
+- Windows Raw Input receives keyboard events in the current interactive desktop. Modifier-only presses and releases are silent. The two Enter keys use the Return sound.
+- Preferences live at `%LOCALAPPDATA%\Tickeys Redux\settings.json`. **Start at login** is off by default. It registers this executable with `--tray` for the current user. Disable it before moving the EXE, then enable it at the new path. `--quit` closes the running instance.
+
+### Build and test on Windows
+
+Use Rust 1.85+ with the x64 MSVC toolchain, Visual Studio C++ build tools and Windows SDK, Git and Python 3.10+. From a checkout, run the following in PowerShell.
+
+```powershell
+cargo test --all-targets --locked
+python -X utf8 scripts/package_windows.py
 ```
 
-## Install
+The script prints the executable path under `dist` and its SHA-256. It verifies embedded WAVs and generates notices for the Windows dependency graph. Use `--output "dist\My build"` to choose a fresh directory. The GNU toolchain is also supported with matching MinGW-w64 binutils, GCC and `windres` on PATH. Set `RC` if the resource compiler is elsewhere.
+
+For live verification on Windows 11 with an active audio device, quit any running copy. The first test plays all 10 packs, checks output after 100 rapid pack selections and verifies the first sound after each of three stream reopens. The second starts an isolated tray instance and prompts for four keys in a separate window.
+
+```powershell
+cargo test --release --locked --test windows_loopback -- --ignored --nocapture
+cargo test --release --locked --test windows_tray -- --ignored --nocapture
+```
+
+These tests use [WASAPI process loopback](https://learn.microsoft.com/en-us/samples/microsoft/windows-classic-samples/applicationloopbackaudio-sample/) for the test process tree. They report timing to non-silent PCM before speaker output. They cannot measure acoustic latency or prove physical hot-plug behavior.
+
+## macOS
+
+Use the menu bar or the three-tab Preferences window on macOS 13+ (Apple Silicon).
 
 Download the latest `.dmg` from [Releases](https://github.com/E-R-Butch/TickeysRedux/releases), open it, and copy `Tickeys Redux.app` to Applications.
 
@@ -51,14 +71,14 @@ On first launch, grant **Input Monitoring** permission when macOS asks. Tickeys 
 - A latest-settings mailbox is separate from the bounded key queue. Schemes decode in the background, overlapping sounds share PCM buffers, and stale key events are discarded.
 - Versioned percentage preferences preserve ambiguous old low values rather than amplifying them. If an old fractional menu setting is too quiet, select the intended volume again.
 - About is localized in English and Simplified Chinese, with five working links; LICENSE and third-party notices open the bundled offline files.
-- **Five packs now use 32 original synthetic WAVs.** Existing scheme IDs and key mappings stay compatible. Bubble, Mechanical and Drum retain 21 licensed recordings. The old Star Wars and real Cherry recordings are not included in v1.0.8. See [asset credits](docs/audio-assets.md).
+- **Cream and Scissor add 22 original synthetic WAVs.** Five other packs use 32 synthesized replacements, including those for the former Star Wars and Cherry packs. Bubble, Mechanical and Drum retain 21 licensed recordings. Existing scheme IDs and key mappings stay compatible. See [asset credits](docs/audio-assets.md).
 - Packaging includes dependency/audio/runtime licenses, checks source and resource identity, and writes each build to a fresh directory. Official releases require an annotated version tag, clean tree and the original pinned certificate.
 
 ### Known limits and acceptance status
 
 The lifecycle and release policies have automated regression coverage; actual permission grant/revocation, global-key capture, sleep/wake and menu/window interaction still require acceptance on a real Mac. Asynchronous CoreAudio device or route changes may still require a relaunch; v1.0.8 does not add a verified hot-plug recovery feature. Runtime sound-pack import remains planned. Hosted CI and official signing/publication are tracked separately in the [verification record](docs/development-audio-settings.md).
 
-## Position Against Original Tickeys
+## macOS comparison with the original Tickeys
 
 The comparison baseline is the original author's final published macOS release, [Tickeys 1.1.0](https://www.yingdev.com/projects/tickeys), not only the older source snapshot visible on GitHub. Redux modernizes the runtime and permission model, but v1.0.8 has not yet restored every original user-facing feature.
 
@@ -80,12 +100,12 @@ The parity and beyond-original work is tracked in [ROADMAP.md](ROADMAP.md).
 
 The original public 0.5 source uses OpenAL + libalut; Redux replaces that stack with rodio + CoreAudio. The original 1.1.0 release notes do not publish its internal audio-engine version.
 
-## Usage
+## macOS usage
 
 1. Launch `Tickeys Redux.app`
 2. Grant **Input Monitoring** permission when the system prompt appears
 3. Click 🎹 in the menu bar, or open **Preferences**, to:
-   - Switch among all eight sound schemes
+   - Choose a sound pack (10 in the current source build)
    - Adjust volume (25%/50%/75%/100%)
    - Adjust pitch (menu presets 0.5x–2.0x; Preferences 0.25x–2.0x)
 4. Start typing — instant key sounds
@@ -143,14 +163,14 @@ Runtime import is not implemented. Do not modify an installed signed App Bundle:
 
 | Component | Library | Purpose |
 |---|---|---|
-| Audio | rodio 0.20 | WAV decode + playback via CoreAudio |
-| UI | objc2 0.6 | NSStatusBar, NSMenu, NSAlert |
-| Keyboard | CGEventTap (FFI) | Global key-down monitoring |
+| Audio | rodio 0.20 and hound | Shared decoding and mixing, CoreAudio on Mac and WASAPI on Windows |
+| UI | objc2 and Win32 | Mac menu bar and Preferences, Windows tray and settings |
+| Keyboard | CGEventTap and Raw Input | Key-down events on each desktop |
 | Concurrency | crossbeam-channel 0.5 | Bounded key queue and settings wake-up channel |
 | Config | serde + serde_json | Scheme definition parsing |
-| Prefs | NSUserDefaults | Persist scheme/volume/pitch |
+| Prefs | NSUserDefaults and local JSON | Persist the sound scheme, volume and pitch |
 
-## Permissions
+## macOS permissions
 
 Tickeys Redux uses `CGEventTapCreate` to receive global key-down key codes and select local sound samples. This requires **Input Monitoring** permission on macOS. The app does not log events to disk or transmit them. When access is missing, the system request is attempted at most once per process launch. Preferences stays usable and provides status, Test Sound and a System Settings link. Activation, reopening Preferences and wake trigger a fresh access check. No Accessibility permission is needed.
 
@@ -164,4 +184,4 @@ Suggested GitHub topics are listed in [docs/github-metadata.md](docs/github-meta
 
 ## License and Sound Assets
 
-The Redux source code is MIT licensed. Original work by [应元东](https://github.com/yingDev); Redux port by [Sinclair](https://github.com/E-R-Butch). The 21 retained recordings use CC BY 3.0 or CC0; the 32 new synthetic WAVs use the project MIT license. Full [audio provenance](docs/audio-assets.md), [dependency notices](THIRD_PARTY_NOTICES.md), and license texts are bundled for offline access. The dependency inventory covers 46 target-resolved normal/build packages and 103 notice/license files; Rust runtime notices come from the actual build toolchain.
+The Redux source code is MIT licensed. Original work by [应元东](https://github.com/yingDev). Redux port by [Sinclair](https://github.com/E-R-Butch). The 21 retained recordings use CC BY 3.0 or CC0. The 54 synthetic WAVs use the project MIT license. Full [audio provenance](docs/audio-assets.md), [dependency notices](THIRD_PARTY_NOTICES.md), and license texts are bundled for offline access. The checked-in inventory covers 46 Mac dependencies. Windows notices are generated for the selected target. Both packages include runtime notices from the build toolchain.

@@ -1,42 +1,57 @@
 # Tickeys Redux
 
-专为 Apple Silicon Mac 打造的原生菜单栏应用，为打字提供本地音效。
+为 **Windows x64** 和 **Apple Silicon Mac** 提供本地打字音效。
 
-[English](README.md) | 中文
+[English](README.md) | 简体中文 · [Windows](#windows) · [macOS](#macos) · [发布页](https://github.com/E-R-Butch/TickeysRedux/releases)
 
 ![Tickeys Redux 预览](docs/hero.svg)
 
-**免费、开源、本地运行。不用麦克风。没有遥测。没有云服务。**
+Tickeys Redux 源自应元东的 [Tickeys](https://github.com/yingDev/Tickeys)。两个平台共用 Rust 音频引擎，内置 **10 套音效**，都能调节音量和音调。
 
-**源码版本：1.0.8。** 本目录已完成实现，正式签名和发布尚未执行。见 [v1.0.8 说明与待验收项](docs/release-v1.0.8.md)。
+喜欢低沉柔和的键声可以试试**奶油轴**，喜欢笔记本键盘的清脆声可以选**剪刀脚**。两套各有 8 种普通键声，空格、退格和回车各用独立音效。还可选择机械键盘、泡泡、架子鼓、合成脆响、合成闷响、合成打字机、合成刀剑和合成太空。
 
-[从 Releases 下载](https://github.com/E-R-Butch/TickeysRedux/releases) · [从源码构建](#打包-app-bundle)
+按键只用于选择本地 WAV 采样。应用不还原输入文本，不保存或上传击键记录。播放无需麦克风，全程在本机完成。
 
-Tickeys Redux 是 [Tickeys](https://github.com/yingDev/Tickeys)（应元东）的现代 macOS 移植版。它保留了原版“敲一下就有反馈”的快乐，但把运行时重建为 Apple Silicon 原生：Rust、objc2、rodio、CoreAudio、菜单栏控制和原生偏好设置窗口。
+**源码版本 1.0.8。** 当前源码包含 Windows 版。原有的 macOS 签名和发布说明仅适用于 Mac 版。
 
-> **仅支持 Apple Silicon。** 本项目面向 arm64 Mac。Intel Mac 用户请使用 [原版 Tickeys](https://github.com/yingDev/Tickeys)。
+## Windows
 
-## 为什么值得试试
+在 Windows 10 1607 及以上版本或 Windows 11 的 x64 系统上，双击 `Tickeys Redux.exe` 即可使用。全部 75 个 WAV 已嵌入程序。分发时请保留旁边的 `Notices` 许可证文件夹。
 
-- **即时键音反馈**：内置泡泡、架子鼓、机械键盘、合成脆响、合成闷响、合成太空、合成刀剑和合成打字机 8 套方案。其中 32 个来源未确认的录音已替换为原创合成音效；另 21 个录音保留原许可。
-- **原生控制界面**：从菜单栏快速切换方案、调音量和音调，也可以使用三个标签页的偏好设置窗口。
-- **隐私边界清楚**：使用 macOS「输入监控」知道“有按键发生”，不是麦克风监听。
-- **没有后台网络服务**：没有遥测、云同步、分析上报或更新 beacon。
-- **现代原生技术栈**：Rust 2024、objc2、rodio、CoreAudio，以及可审计的一键打包脚本。
-- **保留 Tickeys 的味道**：保留原版趣味，移除旧 dylib 依赖。
+设置窗口使用原生 Win32 控件，由 Direct2D 和 DirectWrite 绘制 Fluent Design 风格的界面。窗口跟随系统主题、强调色和动画设置，在支持云母材质（Mica）的 Windows 11 上开启透明效果后即可显示云母背景。按 Tab 切换控件，用方向键选择音效或微调滑块。
 
-## Demo
+![Windows 版设置窗口，可点击键帽试听奶油轴](docs/windows-settings.png)
 
-应用安静待在菜单栏。选择音效方案，设置音量和音调，然后开始打字。每次 key-down 都会立刻播放本地 WAV 采样。偏好设置包含“音效”“通用”“关于”三个标签页。
+- 点击「音色」切换方案。首次使用 Windows 版默认选中奶油轴，升级时保留原有选择。点击键帽可单独试听，点击「试听」可听一小段连续打字声。只有设置窗口在前台时，键帽才会随实际按键亮起。
+- 音量和音调实时生效，音调范围为 0.25× 至 2.00×。「暂停音效」会停止接收键盘事件，此时仍可手动试听。
+- 关闭窗口后程序留在系统托盘。点击图标或再次启动即可打开设置。右键菜单可切换音效、调整音量和音调、重新连接设备或退出。
+- 声音跟随系统默认播放设备。程序优先使用 WASAPI 共享模式的音效通道，设备不支持时由 rodio 在同一默认设备上尝试播放。
+- Windows 版通过 Raw Input 接收当前交互桌面上的按键。松键和单独按修饰键保持静音。主键盘和小键盘回车使用相同的回车音效。
+- 设置保存在 `%LOCALAPPDATA%\Tickeys Redux\settings.json`。「登录时自动启动」默认关闭，开启后仅为当前用户注册 `--tray` 启动项。移动程序前请先关闭自启动，移动后可重新开启。命令行参数 `--quit` 可退出运行中的实例。
 
-```text
-菜单栏 -> 音效方案 -> 泡泡 / 架子鼓 / 机械键盘 / 合成脆响
-                     合成闷响 / 合成太空 / 合成刀剑 / 合成打字机
-菜单栏 -> 音量     -> 25% / 50% / 75% / 100%
-菜单栏 -> 音调     -> 0.5x / 0.75x / 1.0x / 1.5x / 2.0x
+### 从源码构建 Windows 版
+
+准备 Rust 1.85 及以上版本的 x64 MSVC 工具链、Visual Studio C++ 生成工具、Windows SDK、Git 和 Python 3.10 及以上版本。在源码目录打开 PowerShell，运行以下命令。
+
+```powershell
+cargo test --all-targets --locked
+python -X utf8 scripts/package_windows.py
 ```
 
-## 安装
+脚本会校验嵌入的 WAV，按实际 Windows 依赖生成许可声明，并输出 `dist` 下的 EXE 路径和 SHA-256。已有同名目录时可用 `--output "dist\新构建"` 指定新位置。使用 GNU 工具链时，请将匹配的 MinGW-w64 binutils、GCC 和 `windres` 加入 PATH。资源编译器也可用 `RC` 指定。
+
+实机测试需要 Windows 11 和可用的播放设备。先退出正在运行的 Tickeys。第一条命令逐一验证 10 套音效，再检查连续快速选择 100 次后的播放效果，并重建音频流 3 次，逐次验证重建后的第一声。第二条命令用独立配置启动托盘实例，请按测试窗口提示依次按四个键。
+
+```powershell
+cargo test --release --locked --test windows_loopback -- --ignored --nocapture
+cargo test --release --locked --test windows_tray -- --ignored --nocapture
+```
+
+两项测试只用 [WASAPI 进程回环](https://learn.microsoft.com/en-us/samples/microsoft/windows-classic-samples/applicationloopbackaudio-sample/) 检查测试进程及其子进程的输出。时间差测到首个非静音采样为止。扬声器实际发声延迟、耳机物理插拔仍需单独验证。
+
+## macOS
+
+支持搭载 Apple Silicon 的 Mac，系统要求为 macOS 13 及以上。可以使用菜单栏或三标签偏好设置窗口。
 
 从 [Releases](https://github.com/E-R-Butch/TickeysRedux/releases) 下载最新 `.dmg`，打开后把 `Tickeys Redux.app` 拖到 Applications。
 
@@ -51,14 +66,14 @@ Tickeys Redux 是 [Tickeys](https://github.com/yingDev/Tickeys)（应元东）�
 - 最新设置与有界击键队列分离，后台解码，共享 PCM 采样，并丢弃过期击键。
 - 百分比设置带版本标记；旧版无法区分的低值原样保留，避免意外放大。若旧分数设置导致音量过轻，请重新选择所需音量。
 - 「关于」完整支持中英文，提供五个可点击入口；许可证和第三方声明优先打开 App 内的离线文件。
-- **五套音效的 32 个 WAV 改为原创程序合成**，旧方案 ID 与按键映射兼容；泡泡、机械键盘和鼓声的 21 个有许可录音保留。v1.0.8 不再包含原星球大战或真实 Cherry 录音，详见 [音效来源](docs/audio-assets.md)。
+- **奶油轴和剪刀脚新增 22 个原创合成 WAV**。另外五套音效的 32 个 WAV 已改为程序合成，替换了原星球大战、真实 Cherry 等录音。泡泡、机械键盘和架子鼓保留 21 个有许可的录音。旧方案 ID 与按键映射继续有效。详见[音效来源](docs/audio-assets.md)。
 - 打包附带依赖、音效和 Rust 运行时许可，核对源码与资源，每次输出独立的新构建目录；正式发布强制检查版本标签、干净工作树及原签名证书。
 
 ### 已知限制与验收状态
 
 输入生命周期和发布策略已有自动化回归覆盖；真实 macOS 权限授予/撤销、全局键盘捕获、睡眠唤醒，以及菜单栏与窗口交互仍需实机验收。异步 CoreAudio 设备或路由切换可能仍需重启；v1.0.8 没有新增已验证的设备热插拔恢复功能。运行时导入音效仍在计划中。托管 CI、正式签名和发布状态单独记录在 [验证记录](docs/development-audio-settings.md)。
 
-## 与原版 Tickeys 的真实位置
+## macOS 版与原版 Tickeys 的功能对照
 
 对照基线是原作者最终发布的 macOS [Tickeys 1.1.0](https://www.yingdev.com/projects/tickeys)，而不只是 GitHub 上较旧的源码快照。Redux 已经更新了运行时和权限模型，但 v1.0.8 还没有恢复原版全部用户功能。
 
@@ -80,12 +95,12 @@ Tickeys Redux 是 [Tickeys](https://github.com/yingDev/Tickeys)（应元东）�
 
 原版公开的 0.5 源码使用 OpenAL + libalut；Redux 将其替换为 rodio + CoreAudio。原版 1.1.0 发布说明没有公开其内部音频引擎版本。
 
-## 使用
+## macOS 使用方法
 
 1. 启动 `Tickeys Redux.app`
 2. 系统弹出权限提示时，授予「输入监控」权限
 3. 点击菜单栏 🎹 图标，或打开「偏好设置」：
-   - 在全部 8 套音效方案之间切换
+   - 选择音效方案，当前源码构建版共 10 套
    - 调整音量（25%/50%/75%/100%）
    - 调整音调（菜单预设 0.5×–2.0×；偏好设置 0.25×–2.0×）
 4. 开始打字 — 即时键音
@@ -143,14 +158,14 @@ python3 -m unittest discover -s scripts/tests -v
 
 | 组件 | 库 | 用途 |
 |---|---|---|
-| 音频 | rodio 0.20 | WAV 解码 + CoreAudio 播放 |
-| UI | objc2 0.6 | NSStatusBar, NSMenu, NSAlert |
-| 键盘 | CGEventTap (FFI) | 全局按键监听 |
+| 音频 | rodio 0.20 和 hound | 共用解码与混音，分别对接 CoreAudio 和 WASAPI |
+| 界面 | objc2 和 Win32 | Mac 菜单栏与偏好设置，Windows 托盘与设置窗口 |
+| 键盘 | CGEventTap 和 Raw Input | 接收按键按下事件 |
 | 并发 | crossbeam-channel 0.5 | 有界击键队列与设置唤醒通道 |
 | 配置 | serde + serde_json | 方案定义解析 |
-| 偏好 | NSUserDefaults | 持久化方案/音量/音调 |
+| 偏好 | NSUserDefaults 和本地 JSON | 保存音效方案、音量和音调 |
 
-## 权限说明
+## macOS 权限说明
 
 Tickeys Redux 使用 `CGEventTapCreate` 接收全局按键码，并据此选择本地音效，需要 macOS「输入监控」权限。应用不会把事件写入磁盘或传输到外部。缺少权限时，每次进程启动最多请求一次系统授权。偏好设置保持可操作，显示状态并提供「测试声音」和系统设置入口；重新激活、再次打开偏好设置及唤醒会触发重检，不需要辅助功能权限。
 
@@ -164,4 +179,4 @@ Tickeys Redux 使用 `CGEventTapCreate` 接收全局按键码，并据此选择�
 
 ## 许可证与音效资源
 
-Redux 源代码采用 MIT 许可证。原版作者 [应元东](https://github.com/yingDev)，Redux 移植 [Sinclair](https://github.com/E-R-Butch)。21 个保留录音采用 CC BY 3.0 或 CC0，32 个新合成 WAV 采用项目 MIT。完整的 [音效来源](docs/audio-assets.md)、[依赖声明](THIRD_PARTY_NOTICES.md) 和许可文本随 App 提供离线访问。依赖清单覆盖目标平台的 46 个普通/构建依赖、103 个声明和许可文件；Rust 运行时许可来自实际构建工具链。
+Redux 源代码采用 MIT 许可证。原版作者 [应元东](https://github.com/yingDev)，Redux 移植 [Sinclair](https://github.com/E-R-Butch)。21 个保留录音采用 CC BY 3.0 或 CC0，54 个合成 WAV 采用项目 MIT 许可证。完整的[音效来源](docs/audio-assets.md)、[依赖声明](THIRD_PARTY_NOTICES.md) 和许可文本随 App 提供离线访问。仓库中的依赖清单覆盖 Mac 版的 46 项依赖。Windows 版打包时按目标平台生成清单。两个平台的运行时许可均来自实际构建工具链。

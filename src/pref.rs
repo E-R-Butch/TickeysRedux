@@ -116,13 +116,7 @@ impl Pref {
     }
 }
 
-/// Runtime values always use percentage points. Migration is startup-only.
-pub(crate) fn normalize_volume_percent(raw: f32) -> f32 {
-    if !raw.is_finite() {
-        return 50.0;
-    }
-    raw.clamp(0.0, 100.0)
-}
+pub(crate) use crate::tickeys::normalize_volume_percent;
 
 #[cfg(test)]
 mod tests {

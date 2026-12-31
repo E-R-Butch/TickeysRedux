@@ -20,7 +20,7 @@ def command(*args, cwd=None):
 
 
 def project_version(root):
-    match = re.search(r'^version\s*=\s*"([^"]+)"', (Path(root) / "Cargo.toml").read_text(), re.M)
+    match = re.search(r'^version\s*=\s*"([^"]+)"', (Path(root) / "Cargo.toml").read_text(encoding="utf-8"), re.M)
     if not match:
         raise ValueError("Cargo.toml has no package version")
     return match.group(1)

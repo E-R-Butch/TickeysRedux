@@ -9,7 +9,7 @@ The source and local test builds are version 1.0.8. An ad-hoc local build is not
 - Exercise menu → open Preferences and Preferences → menu for scheme/volume/pitch, including 0.25% volume and 0.25x pitch. Test hidden-icon reopen.
 - On the release candidate, exercise permission denial, granting/revoking Input Monitoring, return from System Settings, and sleep/wake. UI status and mock recovery tests are not substitutes for these OS-controlled transitions.
 - Test Sound and ordinary key sounds should be heard on the intended device. Real asynchronous output-device disconnect/route changes remain a known limitation; initialization and synchronous submission recovery must not be described as complete hot-plug support.
-- Review the audible changes: 32 WAVs in five packs are now original synthetic sounds. The 21 credited recordings are retained. Stable IDs and key mappings are preserved.
+- Check all 10 sound packs. Listen to Cream and Scissor on ordinary keys, Space, Backspace and Return. The 75 files include 22 new synthesized sounds, 32 earlier synthesized replacements and 21 credited recordings. Confirm that saved selections and existing key mappings still work.
 
 ## Build on the signing Mac
 
