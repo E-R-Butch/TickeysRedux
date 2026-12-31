@@ -1,10 +1,10 @@
 # Bundled Audio Asset Provenance
 
-Audit date: 2026-10-15. Applies to the v1.0.8 working tree and packaged `Resources/data`, not to older releases or Git history.
+The current inventory covers **10 schemes and 75 WAVs**. The original recording audit took place on 2026-10-15. The Windows executable embeds the same audio files as the macOS `Resources/data` directory.
 
-All **8 schemes / 53 WAV files** now have recorded redistribution terms. The 21 recordings with existing Freesound notices are retained. The other 32 WAVs were replaced in v1.0.8 by original, reproducible mathematical synthesis. The project's MIT license does **not** relicense retained third-party recordings.
+The 21 Freesound recordings retain their original licenses. The other 54 WAVs are generated under the project's MIT license. These comprise 32 replacements from v1.0.8 and 22 new sounds for Cream and Scissor.
 
-| Stable scheme ID | Display name | WAVs | Source and license | v1.0.8 action |
+| Stable scheme ID | Display name | WAVs | Source and license | Asset history |
 |---|---|---:|---|---|
 | `bubble` | Bubble | 9 | Glaneur de sons, Freesound; CC BY 3.0 | Retained byte-for-byte |
 | `mechanical` | Mechanical | 5 | jim-ph, Freesound; CC0 1.0 | Retained byte-for-byte |
@@ -14,6 +14,8 @@ All **8 schemes / 53 WAV files** now have recorded redistribution terms. The 21 
 | `Cherry_G80_3000` | Synth Click | 5 | Tickeys Redux synthesis; project MIT | Replaced every WAV |
 | `Cherry_G80_3494` | Synth Thock | 6 | Tickeys Redux synthesis; project MIT | Replaced every WAV |
 | `starwars` | Synth Space | 2 | Tickeys Redux synthesis; project MIT | Replaced every WAV |
+| `cream` | Cream | 11 | Tickeys Redux synthesis, project MIT | Added a damped linear switch |
+| `scissor` | Scissor | 11 | Tickeys Redux synthesis, project MIT | Added a low-profile laptop key |
 
 Directory names, file names, scheme IDs, ordering, `non_unique_count`, and `key_audio_map` remain compatible with saved settings. Display names describe the replacement sounds. The synthetic packs contain **no original recordings, third-party samples, film audio, or real Cherry keyboard recordings**, and do not claim to reproduce a particular physical product or film sound.
 
@@ -60,7 +62,18 @@ The local import, upstream resource tree, and bounded search did not establish s
 
 - Format: uncompressed PCM, signed 16-bit little-endian, mono, **44,100 Hz**.
 - Determinism: base seed **`0x5449434B`**, XORed with the first four SHA-256 bytes of `scheme_id/file.wav`, interpreted little-endian. Explicit xorshift32 supplies noise. Each file's actual seed is in the manifest.
-- A 44-frame attack fade and 441-frame end fade eliminate boundary discontinuities. DC removal uses the same envelope. Peak normalization targets **0.55 full scale**, quantized to **18,022 / 32,767**, about **−5.2 dBFS**. This is a per-file peak, not a limit on the application's mixed output.
+- A 44-frame attack fade and a 441-frame end fade eliminate boundary discontinuities. DC removal uses the same envelope. The per-file peak ceiling is **0.55 full scale**, about **−5.2 dBFS**. Overlapping sounds can reach a higher combined peak.
+
+### Cream and Scissor
+
+Each pack has eight ordinary key variants plus dedicated Space, Backspace and Return sounds. The key mapping is fixed so that a given physical key retains its own sound. All stages of each sound are rendered offline. The key return is part of the WAV and does not require a separate key-up event.
+
+The model excites eight case resonances and nine keycap resonances with separate noise bursts for fingertip contact, bottoming out and rebound. Longer keys add stabilizer impacts and a deeper cavity resonance. Guide friction adds detail to the attack. Short, quiet delayed copies model early reflections from the desk and case.
+
+Cream has a longer downstroke, a warmer case response and a soft return. Scissor has a shorter travel time and a brighter snap. To keep levels consistent across keys, the generator sums each file's squared amplitudes, divides by the sample count of 100 ms and takes the square root. The targets are 0.070 for Cream and 0.050 for Scissor. Both obey the peak ceiling above.
+
+### Earlier synthetic schemes
+
 - `Synth Click`: high-passed noise, damped 1,850/820 Hz resonances, and a second 2,350 Hz tap; 110 ms.
 - `Synth Thock`: damped 235/470 Hz resonances, low-passed noise, and a softer return tap; 140–200 ms.
 - `Synth Typewriter`: noise attack and 690/2,110 Hz resonances, a delayed mechanism tap, extra scroll taps, and a 1,568/3,136 Hz return bell; 160–400 ms.
@@ -75,7 +88,7 @@ The synthesis uses platform `math` functions; byte equality is checked on the bu
 [`assets/data/audio-manifest.json`](../assets/data/audio-manifest.json) enumerates every distributed WAV, source/license, SHA-256, channels, sample rate, frames, duration, peak and synthetic seed. It is shipped in the App Bundle. Full CC texts in `assets/data/licenses/` come from the official [CC BY 3.0 text](https://creativecommons.org/licenses/by/3.0/legalcode.txt) and [CC0 1.0 text](https://creativecommons.org/publicdomain/zero/1.0/legalcode.txt). Existing per-pack credits are preserved unchanged.
 
 ```sh
-# Regenerate only the 32 synthetic WAVs, then inventory all 53 WAVs.
+# Regenerate the 54 synthetic WAVs and inventory all 75 WAVs.
 python3 scripts/generate_audio_assets.py
 # Read-only check of generated bytes, manifest, mappings and WAV coverage.
 python3 scripts/generate_audio_assets.py --check
@@ -84,6 +97,8 @@ python3 scripts/generate_audio_assets.py --check
 The read-only check fails on missing/extra WAVs, invalid mappings, changed generated bytes, or manifest drift. Decoder testing and subjective listening are separate checks; valid PCM does not establish playback through a user's actual output device.
 
 ## 中文说明
+
+现有 10 套音效共 75 个 WAV。新增的奶油轴和剪刀脚各有 8 种普通键声，空格、退格和回车各有独立音效。两套都模拟了指尖接触、触底、回弹、键帽与外壳共振，长键还叠加了平衡杆触碰声。奶油轴更浑厚，剪刀脚更轻快。这 22 个新文件均由脚本离线生成，按项目 MIT 许可证分发。
 
 v1.0.8 保留泡泡、机械键盘、鼓声三套共 21 个已有 Freesound 许可记录的音频，并将另外五套共 32 个来源未确认的 WAV 全部替换为程序合成音效。泡泡保留 CC BY 3.0 署名与原始下载记录；机械键盘、鼓声保留 CC0 记录。旧版的真实 Cherry 型号和星球大战显示名已改为“合成脆响／合成闷响／合成太空”等准确名称，旧设置使用的方案 ID 与按键映射继续有效。
 

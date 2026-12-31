@@ -50,6 +50,7 @@ impl Rect {
 }
 
 struct Fonts {
+    legend: IDWriteTextFormat,
     title: IDWriteTextFormat,
     strong: IDWriteTextFormat,
     body: IDWriteTextFormat,
@@ -101,7 +102,8 @@ impl Fonts {
                 Ok(f)
             };
             Ok(Self {
-                title: format(face, 28., DWRITE_FONT_WEIGHT_SEMI_BOLD)?,
+                title: format(face, 22., DWRITE_FONT_WEIGHT_SEMI_BOLD)?,
+                legend: format(w!("Segoe UI"), 9.5, DWRITE_FONT_WEIGHT_SEMI_BOLD)?,
                 strong: format(face, 14., DWRITE_FONT_WEIGHT_SEMI_BOLD)?,
                 body: format(face, 14., DWRITE_FONT_WEIGHT_REGULAR)?,
                 small: format(face, 12., DWRITE_FONT_WEIGHT_REGULAR)?,
@@ -122,6 +124,7 @@ fn rgba(rgb: u32, a: f32) -> D2D1_COLOR_F {
 }
 
 pub(super) enum Font {
+    Legend,
     Title,
     Strong,
     Body,
@@ -309,6 +312,7 @@ impl Canvas<'_> {
     }
     pub fn text(&self, r: Rect, text: &str, font: Font, align: DWRITE_TEXT_ALIGNMENT, color: u32) {
         let format = match font {
+            Font::Legend => &self.fonts.legend,
             Font::Title => &self.fonts.title,
             Font::Strong => &self.fonts.strong,
             Font::Body => &self.fonts.body,

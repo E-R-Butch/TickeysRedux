@@ -1,105 +1,223 @@
-//! Small vector illustrations for the eight built-in sound schemes.
-//! The asset ID, not the localized label or grid position, determines the art.
-use super::draw::{Canvas, Rect};
+//! A small playable keyboard. Units and physical positions are shared by
+//! rendering and hit testing. No text is generated from Raw Input.
+use super::{
+    draw::{CENTER, Canvas, Font, Rect},
+    theme::Theme,
+};
 
-pub(super) fn pack(c: &Canvas, id: &str, center: f32, top: f32) {
-    let left = center - 16.;
-    let rect = |x: f32, y: f32, w: f32, h: f32| Rect(left + x, top + y, w, h);
-    let line = |x: f32, y: f32, u: f32, v: f32, color: u32, width: f32| {
-        c.line((left + x, top + y), (left + u, top + v), color, width)
-    };
-    let dot = |x: f32, y: f32, d: f32, color: u32| c.dot(left + x, top + y, d, color);
+const ESC: u8 = 53;
+const ENTER: u8 = 36;
+const SPACE: u8 = 49;
+type Key = (&'static str, u8, f32);
+
+// ANSI layout with dedicated arrows. The key IDs address the shared sound
+// engine directly, so a click and the corresponding physical key sound alike.
+const ROWS: [&[Key]; 5] = [
+    &[
+        ("Esc", ESC, 1.),
+        ("1", 18, 1.),
+        ("2", 19, 1.),
+        ("3", 20, 1.),
+        ("4", 21, 1.),
+        ("5", 23, 1.),
+        ("6", 22, 1.),
+        ("7", 26, 1.),
+        ("8", 28, 1.),
+        ("9", 25, 1.),
+        ("0", 29, 1.),
+        ("-", 27, 1.),
+        ("=", 24, 1.),
+        ("⌫", 51, 2.),
+    ],
+    &[
+        ("Tab", 48, 1.5),
+        ("Q", 12, 1.),
+        ("W", 13, 1.),
+        ("E", 14, 1.),
+        ("R", 15, 1.),
+        ("T", 17, 1.),
+        ("Y", 16, 1.),
+        ("U", 32, 1.),
+        ("I", 34, 1.),
+        ("O", 31, 1.),
+        ("P", 35, 1.),
+        ("[", 33, 1.),
+        ("]", 30, 1.),
+        ("\\", 42, 1.5),
+    ],
+    &[
+        ("Caps", 57, 1.75),
+        ("A", 0, 1.),
+        ("S", 1, 1.),
+        ("D", 2, 1.),
+        ("F", 3, 1.),
+        ("G", 5, 1.),
+        ("H", 4, 1.),
+        ("J", 38, 1.),
+        ("K", 40, 1.),
+        ("L", 37, 1.),
+        (";", 41, 1.),
+        ("'", 39, 1.),
+        ("Enter", ENTER, 2.25),
+    ],
+    &[
+        ("Shift", 56, 2.25),
+        ("Z", 6, 1.),
+        ("X", 7, 1.),
+        ("C", 8, 1.),
+        ("V", 9, 1.),
+        ("B", 11, 1.),
+        ("N", 45, 1.),
+        ("M", 46, 1.),
+        (",", 43, 1.),
+        (".", 47, 1.),
+        ("/", 44, 1.),
+        ("Shift", 60, 1.75),
+        ("↑", 126, 1.),
+    ],
+    &[
+        ("Ctrl", 59, 1.25),
+        ("Win", 55, 1.25),
+        ("Alt", 58, 1.25),
+        ("", SPACE, 6.25),
+        ("Alt", 61, 1.),
+        ("Fn", 63, 1.),
+        ("←", 123, 1.),
+        ("↓", 125, 1.),
+        ("→", 124, 1.),
+    ],
+];
+
+fn keys(bounds: Rect) -> impl Iterator<Item = (Key, Rect)> {
+    let unit = (bounds.2 - 20.) / 15.;
+    let row = (bounds.3 - 24.) / 5.;
+    ROWS.iter().enumerate().flat_map(move |(i, line)| {
+        let mut x = 10.;
+        line.iter().map(move |&key| {
+            let w = key.2 * unit;
+            let r = Rect(x + 1., 9. + i as f32 * row, w - 2., row - 1.8);
+            x += w;
+            (key, r)
+        })
+    })
+}
+
+pub(super) fn hit(bounds: Rect, x: f32, y: f32) -> Option<u8> {
+    keys(bounds).find_map(|((_, code, _), r)| {
+        (x >= r.0 && x < r.0 + r.2 && y >= r.1 && y < r.1 + r.3).then_some(code)
+    })
+}
+
+fn mix(a: u32, b: u32, n: u32) -> u32 {
+    let ch = |s: u32| (((a >> s) & 255) * (100 - n) + ((b >> s) & 255) * n) / 100;
+    ch(16) << 16 | ch(8) << 8 | ch(0)
+}
+
+fn ink(color: u32) -> u32 {
+    if (color >> 16) * 3 + ((color >> 8) & 255) * 6 + (color & 255) > 1450 {
+        0x303039
+    } else {
+        0xfafafa
+    }
+}
+
+// Case, letter caps, modifier caps, accent caps.
+pub(super) fn finish(id: &str, t: Theme) -> [u32; 4] {
     match id {
-        "bubble" => {
-            for (x, y, d, from, to) in [
-                (18., 2., 10., 0xbefaff, 0x3194ff),
-                (1., 7., 21., 0x94ecff, 0x006ce1),
-                (19., 17., 12., 0x97faff, 0x00a4cb),
-            ] {
-                c.shade(rect(x, y, d, d), d / 2., from, to);
-                dot(x + d * 0.31, y + d * 0.28, d * 0.18, 0xedfcff);
-            }
+        "cream" => [0xc0bbb2, 0xf5f1e6, 0xd0c9bc, mix(t.accent, 0xffcfac, 38)],
+        "scissor" => [0x9599a0, 0x35373a, 0x303136, 0x4c525a],
+        "mechanical" => [0x585866, 0x454554, 0x30303c, t.accent],
+        "typewriter" => [0x53645c, 0xf1e9d4, 0x9daea3, 0xe7a86e],
+        "Cherry_G80_3000" => [0x747b86, 0xe7e9ed, 0xabb5c5, 0x95c7ff],
+        "Cherry_G80_3494" => [0x41494f, 0x414651, 0x2b2e36, 0x85d6c6],
+        "bubble" => [0x7cacc4, 0xe7f5fd, 0x9bd4ee, 0x6db3f3],
+        "drum" => [0x754334, 0xffe6ca, 0xd8aa8e, 0xff795d],
+        "sword" => [0x545767, 0xc0c9d9, 0x75788b, 0xffbc66],
+        _ => [0x565278, 0x383553, 0x605d8b, 0xbab0fb],
+    }
+}
+
+pub(super) fn keyboard(c: &Canvas, bounds: Rect, t: Theme, id: &str, pressed: Option<u8>) {
+    let [case, base, modifiers, accent] = finish(id, t);
+    let shell = Rect(1., 0., bounds.2 - 2., bounds.3 - 7.);
+    if !t.contrast {
+        for i in 0..4 {
+            let offset = (4 - i) as f32;
+            c.fill(
+                Rect(1., 4. + offset, shell.2, shell.3 - 1.),
+                12.,
+                mix(t.base, 0, if t.dark { 6 + i * 9 } else { 2 + i * 4 }),
+            );
         }
-        "typewriter" => {
-            c.fill(rect(4., 10., 24., 9.), 2., 0x185c60);
-            c.shade(rect(8., 1., 16., 14.), 2., 0xffffff, 0xc7e2ed);
-            for (y, w) in [(5., 9.), (8., 6.)] {
-                c.fill(rect(11., y, w, 1.35), 0.6, 0x68879a);
-            }
-            c.shade(rect(2., 13., 28., 17.), 4., 0x45e0be, 0x037c84);
-            c.fill(rect(5., 16., 22., 11.), 2., 0x105a67);
-            for row in 0..2 {
-                for col in 0..5 {
-                    dot(8. + col as f32 * 4., 18.6 + row as f32 * 3.2, 1.9, 0xe9fffa);
-                }
-            }
-            c.fill(rect(11., 24., 10., 1.6), 0.7, 0xe9fffa);
+        c.shade(
+            Rect(1., 3., shell.2, shell.3),
+            11.,
+            mix(case, 0, 25),
+            mix(case, 0, 42),
+        );
+        c.shade(shell, 11., mix(case, 0xffffff, 27), case);
+        c.outline(shell, 11., mix(case, 0xffffff, 42), 0.8);
+        c.fill(shell.inset(7.), 5., mix(case, 0, 47));
+    }
+    for ((label, key, units), r) in keys(bounds) {
+        let down = Some(key) == pressed;
+        let surface = if matches!(key, ESC | ENTER) {
+            accent
+        } else if (units > 1. && key != SPACE) || matches!(key, 61 | 63 | 123..=126) {
+            modifiers
+        } else {
+            base
+        };
+        let color = if down { t.accent } else { surface };
+        let depth = if id == "scissor" || down { 1. } else { 3.1 };
+        let depth = if t.contrast { 0. } else { depth };
+        let face = Rect(
+            r.0,
+            r.1 + if down { 1.8 } else { 0. },
+            r.2,
+            r.3 - depth - if down { 1.8 } else { 0. },
+        );
+        let fg = if t.contrast {
+            c.fill(r, 3., if down { t.accent } else { t.card });
+            c.outline(r, 3., t.text, 1.);
+            if down { t.on_accent } else { t.text }
+        } else {
+            c.fill(Rect(r.0, r.1 + 1., r.2, r.3), 4., mix(case, 0, 63));
+            c.fill(r, 4., mix(color, 0, 31));
+            c.shade(face, 3.7, mix(color, 0xffffff, 7), mix(color, 0, 5));
+            c.outline(face, 3.7, mix(color, 0xffffff, 24), 0.8);
+            if down { t.on_accent } else { ink(color) }
+        };
+        if key == SPACE {
+            let x = face.0 + face.2 / 2.;
+            let y = face.1 + face.3 * 0.65;
+            c.line(
+                (x - 12., y),
+                (x + 12., y),
+                if t.contrast { fg } else { mix(color, fg, 36) },
+                1.,
+            );
+        } else {
+            c.text(face, label, Font::Legend, CENTER, fg);
         }
-        "mechanical" => {
-            c.fill(rect(0., 6., 32., 22.), 4., 0x354d8f);
-            c.shade(rect(0., 5., 32., 20.5), 4., 0x91baff, 0x405acf);
-            for row in 0..2 {
-                for col in 0..6 {
-                    c.fill(
-                        rect(3. + col as f32 * 4.5, 8.7 + row as f32 * 5., 3., 3.1),
-                        0.8,
-                        0xf3f6ff,
-                    );
-                }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn every_key_is_reachable_in_both_layouts() {
+        for height in [142., 174.] {
+            let area = Rect(0., 0., 474., height);
+            for row in ROWS {
+                assert_eq!(row.iter().map(|k| k.2).sum::<f32>(), 15.);
             }
-            for (x, w) in [(3., 3.), (7.5, 17.), (26., 3.)] {
-                c.fill(rect(x, 19., w, 3.), 0.9, 0xf3f6ff);
+            for ((_, code, _), r) in keys(area) {
+                assert_eq!(hit(area, r.0 + r.2 / 2., r.1 + r.3 / 2.), Some(code));
+                assert!(r.0 + r.2 <= area.2 && r.1 + r.3 <= area.3);
             }
-        }
-        "sword" => {
-            for flip in [false, true] {
-                let x = |a: f32| if flip { 32. - a } else { a };
-                let steel = if flip { 0xa495fc } else { 0x768dff };
-                line(x(5.), 4., x(22.), 21., steel, 5.);
-                line(x(4.), 3., x(21.), 20., 0xe7eaff, 2.);
-                line(x(23.), 22., x(28.), 27., 0xbe6b2d, 4.);
-                line(x(18.), 25., x(26.), 17., 0xffc145, 3.5);
-                dot(x(28.), 27., 5., 0xffda73);
-            }
-        }
-        "Cherry_G80_3000" => {
-            for (x, y) in [(5., 4.), (16., 1.5), (27., 4.)] {
-                line(x, y, (x + 16.) / 2., 8., 0xffad39, 2.4);
-            }
-            c.shade(rect(3., 12., 26., 18.), 4., 0xffaf36, 0xd15f05);
-            c.shade(rect(5., 10., 22., 13.), 3., 0xffed98, 0xffae25);
-            c.fill(rect(11., 15., 10., 2.5), 1.2, 0xb85804);
-        }
-        "Cherry_G80_3494" => {
-            c.shade(rect(2., 7., 28., 17.), 4., 0xbd89ff, 0x7a32cd);
-            c.shade(rect(4., 4., 24., 13.), 3., 0xecd2ff, 0xb889fe);
-            line(12., 9., 16., 12., 0x7225b3, 2.);
-            line(16., 12., 20., 9., 0x7225b3, 2.);
-            line(6., 28., 26., 28., 0xc49afd, 2.5);
-        }
-        "drum" => {
-            c.shade(rect(2., 11., 28., 18.), 4., 0xff8171, 0xc52b40);
-            for i in 0..5 {
-                let x = 4. + i as f32 * 4.8;
-                let (a, b) = if i % 2 == 0 { (17., 26.) } else { (26., 17.) };
-                line(x, a, x + 4.8, b, 0xffcf81, 1.7);
-            }
-            c.fill(rect(2., 26., 28., 3.5), 1.7, 0xb04842);
-            c.shade(rect(1., 9., 30., 8.), 4., 0xfffbdf, 0xffad81);
-            for (x, u) in [(6., 13.), (27., 19.)] {
-                line(x, 2., u, 11., 0xea8a38, 2.5);
-                dot(u, 11., 4., 0xffb451);
-            }
-        }
-        _ => {
-            line(2., 22., 30., 10., 0x9a7bea, 3.8);
-            c.shade(rect(5., 5., 22., 22.), 11., 0xff99da, 0x7644da);
-            line(2., 23., 10., 22., 0x93ceff, 2.4);
-            line(10., 22., 23., 16.5, 0xbce7ff, 2.5);
-            line(23., 16.5, 30., 11., 0x91cbff, 2.5);
-            line(26., 1., 26., 6., 0xffbc4f, 1.7);
-            line(23.5, 3.5, 28.5, 3.5, 0xffbc4f, 1.7);
-            dot(5., 7., 2.5, 0x859bff);
+            assert_eq!(hit(area, 2., 2.), None);
         }
     }
 }

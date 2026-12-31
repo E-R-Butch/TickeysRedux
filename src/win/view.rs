@@ -19,7 +19,8 @@ use windows_sys::Win32::{
 };
 
 pub(super) const STYLE: u32 = WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX | WS_CLIPCHILDREN;
-const WIDTH: i32 = 608;
+const WIDTH: i32 = 522;
+const INNER: i32 = WIDTH - 48;
 const TITLE: u32 = 501;
 const STATUS: u32 = 502;
 const SCHEMES: u32 = 503;
@@ -29,6 +30,21 @@ const VOLUME_VALUE: u32 = 506;
 const PITCH_VALUE: u32 = 507;
 const TBM_GETPOS: u32 = WM_USER;
 const TRANSITION: f32 = 0.14;
+
+const LAST_PACK: u32 = GAIN - 1;
+
+fn is_surface(id: u32) -> bool {
+    matches!(
+        id,
+        0 | PAUSE | PREVIEW | STARTUP | VOLUME | PITCH | HIDE | ABOUT | QUIT
+        | BACK | PICKER | KEYBOARD | PACK..=LAST_PACK
+        | TITLE..=PITCH_VALUE | about::NAME..=about::NOTICES
+    )
+}
+
+fn is_text_message(msg: u32, id: u32) -> bool {
+    matches!(msg, WM_CHAR | WM_IME_CHAR | WM_DEADCHAR) && is_surface(id)
+}
 
 fn px(value: i32, dpi: u32) -> i32 {
     (value * dpi as i32 + 48) / 96
@@ -50,8 +66,8 @@ pub(super) fn icon(size: i32, hwnd: HWND) -> HICON {
 
 #[derive(Clone, Copy)]
 struct Layout {
-    grid_top: i32,
-    tile_height: i32,
+    key_top: i32,
+    key_h: i32,
     levels_top: i32,
     row: i32,
     login_top: i32,
@@ -60,38 +76,24 @@ struct Layout {
 }
 
 impl Layout {
-    fn new(packs: usize, compact: bool) -> Self {
-        let (grid_top, tile_height, row, space) = if compact {
-            (110, 65, 44, 12)
+    fn new(compact: bool) -> Self {
+        let (key_top, key_h, row, gap) = if compact {
+            (64, 142, 42, 10)
         } else {
-            (132, 82, 56, 20)
+            (78, 174, 51, 16)
         };
-        let levels_top = grid_top + packs.div_ceil(4) as i32 * (tile_height + 8) - 8 + space;
-        let login_top = levels_top + row * 2 + 6;
-        let footer = login_top + row + space;
+        let levels_top = key_top + key_h + gap;
+        let login_top = levels_top + 3 * row + 5;
+        let footer = login_top + row + gap;
         Self {
-            grid_top,
-            tile_height,
+            key_top,
+            key_h,
             levels_top,
             row,
             login_top,
             footer,
-            height: footer + if compact { 56 } else { 70 },
+            height: footer + if compact { 52 } else { 62 },
         }
-    }
-    fn tile(&self, i: i32) -> (i32, i32, i32, i32) {
-        (
-            24 + (i % 4) * 142,
-            self.grid_top + (i / 4) * (self.tile_height + 8),
-            134,
-            self.tile_height,
-        )
-    }
-
-    fn adjacent_row(index: usize, count: usize, down: bool) -> usize {
-        let rows = (count - index % 4).div_ceil(4);
-        let step = if down { 1 } else { rows - 1 };
-        ((index / 4 + step) % rows) * 4 + index % 4
     }
 }
 
@@ -121,21 +123,29 @@ pub(super) struct View {
     hover: Cell<u32>,
     initialized: Cell<bool>,
     motion: Cell<Option<Motion>>,
+    key: Cell<Option<u8>>,
+    clicked: Cell<Option<u8>>,
+    pack_count: usize,
+    pub(super) picking: Cell<bool>,
     pub(super) about: Cell<bool>,
 }
 
 impl View {
-    pub fn new(hwnd: HWND, lang: Language) -> Result<Self, String> {
+    pub fn new(hwnd: HWND, lang: Language, pack_count: usize) -> Result<Self, String> {
         Ok(Self {
             hwnd,
             dpi: Cell::new(96),
-            layout: Cell::new(Layout::new(8, false)),
+            layout: Cell::new(Layout::new(false)),
             theme: Cell::new(Theme::read(hwnd)),
             renderer: Renderer::new(lang.0).map_err(|e| e.to_string())?,
             status: Cell::new(("", false)),
             hover: Cell::new(0),
             initialized: Cell::new(false),
             motion: Cell::new(None),
+            key: Cell::new(None),
+            clicked: Cell::new(None),
+            pack_count,
+            picking: Cell::new(false),
             about: Cell::new(false),
         })
     }
@@ -144,33 +154,134 @@ impl View {
         unsafe { GetDlgItem(self.hwnd, id as _) }
     }
 
-    // IsDialogMessage treats a group of radio buttons as one linear list.
-    // Preserve its left/right behaviour but move vertically within a column.
-    pub fn navigate(&self, app: &App, msg: &MSG) -> bool {
-        let key = msg.wParam as u16;
-        if msg.message != WM_KEYDOWN || !matches!(key, VK_UP | VK_DOWN) {
-            return false;
+    fn pack_id(&self, id: u32) -> bool {
+        (PACK..PACK + self.pack_count as u32).contains(&id)
+    }
+
+    pub fn set_picker(&self, app: &App, open: bool) {
+        if self.picking.replace(open) == open {
+            return;
         }
-        let count = app.schemes.len();
-        let id = unsafe { GetDlgCtrlID(msg.hwnd) } as u32;
-        if !(PACK..PACK + count as u32).contains(&id) || self.control(id) != msg.hwnd {
-            return false;
-        }
-        let next = Layout::adjacent_row((id - PACK) as usize, count, key == VK_DOWN);
-        let button = self.control(PACK + next as u32);
+        self.hover.set(0);
+        self.clear_key();
         unsafe {
-            SendMessageW(
-                self.hwnd,
-                WM_CHANGEUISTATE,
-                (UIS_CLEAR | (UISF_HIDEFOCUS << 16)) as _,
-                0,
+            let old = GetFocus();
+            ShowWindow(
+                self.control(KEYBOARD),
+                if open { SW_HIDE } else { SW_SHOWNA },
             );
-            SetFocus(button);
-            if SendMessageW(button, BM_GETCHECK, 0, 0) != BST_CHECKED as isize {
-                SendMessageW(button, BM_CLICK, 0, 0);
+            for i in 0..self.pack_count {
+                ShowWindow(
+                    self.control(PACK + i as u32),
+                    if open { SW_SHOWNA } else { SW_HIDE },
+                );
+            }
+            if open {
+                SetFocus(self.control(PACK + app.selected() as u32));
+            } else if self.pack_id(GetDlgCtrlID(old) as u32) {
+                SetFocus(self.control(PICKER));
             }
         }
-        true
+        self.refresh_status(app);
+        self.repaint();
+    }
+
+    pub fn flash(&self, code: u8) {
+        if self.about.get()
+            || self.picking.get()
+            || !self.theme.get().motion
+            || unsafe { IsWindowVisible(self.hwnd) == 0 || IsIconic(self.hwnd) != 0 }
+        {
+            return;
+        }
+        if unsafe { SetTimer(self.hwnd, KEY_LIGHT, 100, None) } != 0 {
+            self.key.set(Some(code));
+            self.invalidate(KEYBOARD);
+        }
+    }
+
+    pub fn clear_key(&self) {
+        unsafe {
+            KillTimer(self.hwnd, KEY_LIGHT);
+        }
+        if self.key.take().is_some() {
+            self.invalidate(KEYBOARD);
+        }
+    }
+
+    pub fn take_key(&self) -> u8 {
+        self.clicked.take().unwrap_or(0)
+    }
+
+    pub fn navigate(&self, app: &App, msg: &MSG) -> bool {
+        if !matches!(
+            msg.message,
+            WM_CHAR | WM_DEADCHAR | WM_IME_CHAR | WM_KEYDOWN
+        ) {
+            return false;
+        }
+        let id = if msg.hwnd == self.hwnd {
+            0
+        } else {
+            if unsafe { GetParent(msg.hwnd) } != self.hwnd {
+                return false;
+            }
+            unsafe { GetDlgCtrlID(msg.hwnd) as u32 }
+        };
+        if is_text_message(msg.message, id) {
+            // None of the settings controls edits text. IsDialogMessageW
+            // treats unmatched characters on focused buttons as mnemonics
+            // and beeps. Raw Input is independent of this translation.
+            return true;
+        }
+        if msg.message != WM_KEYDOWN {
+            return false;
+        }
+        let key = msg.wParam as u16;
+        if self.pack_id(id) && matches!(key, VK_LEFT | VK_RIGHT | VK_UP | VK_DOWN) {
+            let step = match key {
+                VK_LEFT => -1,
+                VK_RIGHT => 1,
+                VK_UP => -2,
+                _ => 2,
+            };
+            let i = (id as i32 - PACK as i32 + step).rem_euclid(self.pack_count as i32);
+            unsafe {
+                SendMessageW(
+                    self.hwnd,
+                    WM_CHANGEUISTATE,
+                    (UIS_CLEAR | (UISF_HIDEFOCUS << 16)) as _,
+                    0,
+                );
+                SetFocus(self.control(PACK + i as u32));
+            }
+            return true;
+        }
+        if id == PICKER && matches!(key, VK_LEFT | VK_RIGHT | VK_UP | VK_DOWN) {
+            let n = app.schemes.len();
+            let step = if matches!(key, VK_LEFT | VK_UP) {
+                n - 1
+            } else {
+                1
+            };
+            app.command(PACK + ((app.selected() + step) % n) as u32);
+            return true;
+        }
+        if key == VK_RETURN && is_surface(id) {
+            // No default button. Only activate the actual focused control.
+            if matches!(
+                id,
+                PAUSE | STARTUP | ABOUT | BACK | HIDE | QUIT | PICKER | PREVIEW | KEYBOARD | PACK
+                    ..=LAST_PACK
+            ) && msg.lParam & (1 << 30) == 0
+            {
+                unsafe {
+                    SendMessageW(msg.hwnd, BM_CLICK, 0, 0);
+                }
+            }
+            return true;
+        }
+        false
     }
 
     fn invalidate(&self, id: u32) {
@@ -236,12 +347,16 @@ impl View {
         self.add(TITLE, l.t("键盘音效", "Typing sounds"), 0)?;
         self.add(STATUS, "", 0)?;
         self.add(PAUSE, l.t("启用键盘音效", "Enable typing sounds"), toggle)?;
-        self.add(SCHEMES, l.t("音效方案", "Sound scheme"), 0)?;
-        self.add(PREVIEW, l.t("试听", "Preview"), button)?;
-        for (i, scheme) in app.schemes.iter().enumerate() {
-            let radio = BS_AUTORADIOBUTTON as u32 | if i == 0 { WS_GROUP | WS_TABSTOP } else { 0 };
-            self.add(PACK + i as u32, &l.pack(scheme), radio)?;
+        self.add(KEYBOARD, l.t("点击键帽试听", "Play a key"), button)?;
+        self.add(SCHEMES, l.t("音色", "Sound"), 0)?;
+        self.add(PICKER, "", button)?;
+        for (i, s) in app.schemes.iter().enumerate() {
+            let h = self.add(PACK + i as u32, &l.pack(s), button)?;
+            unsafe {
+                ShowWindow(h, SW_HIDE);
+            }
         }
+        self.add(PREVIEW, l.t("试听", "Preview"), button)?;
         // A real static label immediately precedes each trackbar so the
         // standard Windows accessibility provider can resolve its name.
         for (id, label, value, name, min, max, step) in [
@@ -280,6 +395,12 @@ impl View {
         self.add(QUIT, l.t("退出", "Quit"), button)?;
         self.add(HIDE, l.t("收起到托盘", "Hide to tray"), button)?;
         unsafe {
+            // Only these non-editable settings surfaces opt out of IME composition.
+            use windows_sys::Win32::UI::Input::Ime::{
+                IACE_CHILDREN, ImmAssociateContext, ImmAssociateContextEx,
+            };
+            ImmAssociateContext(self.hwnd, null_mut());
+            ImmAssociateContextEx(self.hwnd, null_mut(), IACE_CHILDREN);
             SendMessageW(
                 self.hwnd,
                 WM_CHANGEUISTATE,
@@ -287,7 +408,7 @@ impl View {
                 0,
             );
         }
-        self.layout(app, unsafe { GetDpiForWindow(self.hwnd) }, None);
+        self.layout(unsafe { GetDpiForWindow(self.hwnd) }, None);
         Ok(())
     }
 
@@ -307,7 +428,7 @@ impl View {
         }
     }
 
-    pub fn layout(&self, app: &App, dpi: u32, origin: Option<(i32, i32)>) {
+    pub fn layout(&self, dpi: u32, origin: Option<(i32, i32)>) {
         if dpi == 0 {
             return;
         }
@@ -329,9 +450,9 @@ impl View {
         let extra_h = frame.bottom - frame.top;
         let room_w = work.right - work.left - extra_w;
         let room_h = work.bottom - work.top - extra_h;
-        let mut layout = Layout::new(app.schemes.len(), false);
+        let mut layout = Layout::new(false);
         if px(layout.height, dpi) > room_h {
-            layout = Layout::new(app.schemes.len(), true);
+            layout = Layout::new(true);
         }
         let scale = if room_w > 0 && room_h > 0 {
             dpi.min(
@@ -363,31 +484,39 @@ impl View {
                 SWP_NOZORDER | SWP_NOACTIVATE,
             );
         }
-        let compact = layout.grid_top < 120;
-        let top = if compact { 4 } else { 12 };
-        self.place(TITLE, (24, top, 380, 38));
-        self.place(STATUS, (24, top + 40, 398, 21));
-        self.place(PAUSE, (478, top + 10, 106, 40));
-        self.place(SCHEMES, (24, layout.grid_top - 44, 400, 32));
-        self.place(PREVIEW, (482, layout.grid_top - 44, 102, 32));
-        for i in 0..app.schemes.len() {
-            self.place(PACK + i as u32, layout.tile(i as i32));
+        let top = if layout.key_top < 70 { 3 } else { 10 };
+        self.place(TITLE, (24, top, WIDTH - 190, 32));
+        self.place(STATUS, (24, top + 33, WIDTH - 170, 20));
+        self.place(PAUSE, (WIDTH - 142, top + 5, 126, 40));
+        self.place(KEYBOARD, (24, layout.key_top, INNER, layout.key_h));
+        let rows = self.pack_count.div_ceil(2) as i32;
+        for i in 0..self.pack_count as i32 {
+            let (x, y) = (24 + (INNER + 6) / 2 * (i % 2), i / 2);
+            let row = |n| layout.key_top + n * (layout.key_h + 4) / rows;
+            self.place(
+                PACK + i as u32,
+                (x, row(y), (INNER - 6) / 2, row(y + 1) - row(y) - 4),
+            );
         }
+        let middle = layout.levels_top + (layout.row - 34) / 2;
+        self.place(SCHEMES, (40, middle, 88, 34));
+        self.place(PICKER, (136, middle, WIDTH - 282, 34));
+        self.place(PREVIEW, (WIDTH - 138, middle, 98, 34));
         for (bar, label, value, offset) in [
-            (VOLUME, VOLUME_LABEL, VOLUME_VALUE, 0),
-            (PITCH, PITCH_LABEL, PITCH_VALUE, 1),
+            (VOLUME, VOLUME_LABEL, VOLUME_VALUE, 1),
+            (PITCH, PITCH_LABEL, PITCH_VALUE, 2),
         ] {
-            let y = layout.levels_top + layout.row * offset + (layout.row - 34) / 2;
-            self.place(label, (40, y, 102, 34));
-            self.place(bar, (148, y, 332, 34));
-            self.place(value, (486, y, 82, 34));
+            let y = middle + layout.row * offset;
+            self.place(label, (40, y, 92, 34));
+            self.place(bar, (136, y, WIDTH - 250, 34));
+            self.place(value, (WIDTH - 112, y, 72, 34));
         }
-        self.place(STARTUP, (24, layout.login_top, 560, layout.row));
+        self.place(STARTUP, (24, layout.login_top, INNER, layout.row));
         let y = layout.footer + (layout.height - layout.footer - 34) / 2;
-        self.place(ABOUT, (24, y, 94, 34));
+        self.place(ABOUT, (18, y, 90, 34));
         self.place_about(layout, y);
-        self.place(QUIT, (346, y, 92, 34));
-        self.place(HIDE, (448, y, 136, 34));
+        self.place(QUIT, (WIDTH - 234, y, 80, 34));
+        self.place(HIDE, (WIDTH - 144, y, 120, 34));
         self.repaint();
     }
 
@@ -457,7 +586,13 @@ impl View {
     }
 
     pub fn refresh_status(&self, app: &App) {
-        let status = app.status();
+        let mut status = app.status();
+        if self.picking.get() && status.1 {
+            status.0 = app.lang.t(
+                "选择音色，按 Esc 返回",
+                "Choose a sound or press Esc to return",
+            );
+        }
         if self.status.replace(status) != status {
             self.label(STATUS, status.0);
         }
@@ -466,10 +601,7 @@ impl View {
     pub fn sync(&self, app: &App) {
         let enabled = !app.model.borrow().prefs.paused;
         self.check(PAUSE, enabled);
-        let selected = app.selected();
-        for i in 0..app.schemes.len() {
-            self.check(PACK + i as u32, i == selected);
-        }
+        self.label(PICKER, &app.lang.pack(&app.schemes[app.selected()]));
         self.startup();
         self.levels(app);
         self.refresh_status(app);
@@ -531,13 +663,20 @@ impl View {
             if self.about.get() {
                 return;
             }
-            let group = Rect(24., a.levels_top as f32, 560., (2 * a.row) as f32);
+            let group = Rect(24., a.levels_top as f32, INNER as f32, (3 * a.row) as f32);
             panel(c, group, t, t.card);
-            c.fill(
-                Rect(25., (a.levels_top + a.row) as f32, 558., rule),
-                0.,
-                t.border,
-            );
+            for n in 1..=2 {
+                c.fill(
+                    Rect(
+                        40.,
+                        (a.levels_top + n * a.row) as f32,
+                        (INNER - 32) as f32,
+                        rule,
+                    ),
+                    0.,
+                    t.border,
+                );
+            }
         });
         if self.about.get() {
             self.draw_logo(dc, a);
@@ -650,70 +789,6 @@ fn slider(c: &Canvas, t: Theme, r: Rect, knob: f32, hot: bool, down: bool) {
     );
 }
 
-fn scheme(c: &Canvas, t: Theme, r: Rect, pack: &AudioScheme, name: &str, state: State) {
-    let compact = r.3 < 75.;
-    let selected = state.checked;
-    let bg = if selected && t.contrast {
-        t.accent
-    } else if state.pressed {
-        mix(t.card, t.text, 9)
-    } else if selected {
-        mix(
-            if state.hover { t.card_hot } else { t.card },
-            t.accent,
-            if t.dark { 12 } else { 7 },
-        )
-    } else if state.hover {
-        t.card_hot
-    } else {
-        t.card
-    };
-    let ink = if selected && t.contrast {
-        t.on_accent
-    } else {
-        t.text
-    };
-    c.fill(r, 8., bg);
-    c.outline(
-        r,
-        8.,
-        if selected { t.accent } else { t.border },
-        if selected { 2. } else { 1. },
-    );
-    let offset = if state.pressed { 1. } else { 0. };
-    if !t.contrast {
-        art::pack(
-            c,
-            &pack.name,
-            r.2 / 2.,
-            if compact { 5. } else { 12. } + offset,
-        );
-    }
-    let y = if t.contrast {
-        (r.3 - 22.) / 2.
-    } else {
-        r.3 - if compact { 26. } else { 32. }
-    };
-    c.text(
-        Rect(3., y + offset, r.2 - 6., 22.),
-        name,
-        if selected { Font::Strong } else { Font::Body },
-        CENTER,
-        ink,
-    );
-    if selected {
-        let x = r.2 - 15.;
-        let (fill, mark) = if t.contrast {
-            (t.on_accent, t.accent)
-        } else {
-            (t.accent, t.on_accent)
-        };
-        c.dot(x, 15., 15., fill);
-        c.line((x - 3.5, 15.), (x - 1., 17.5), mark, 1.45);
-        c.line((x - 1., 17.5), (x + 3.5, 12.5), mark, 1.45);
-    }
-}
-
 #[derive(Clone, Copy)]
 struct State {
     hover: bool,
@@ -813,7 +888,15 @@ impl View {
             .draw(dc, bounds, dpi, |c| {
                 if matches!(
                     id,
-                    VOLUME_LABEL | PITCH_LABEL | VOLUME_VALUE | PITCH_VALUE | VOLUME | PITCH
+                    SCHEMES
+                        | PICKER
+                        | PREVIEW
+                        | VOLUME_LABEL
+                        | PITCH_LABEL
+                        | VOLUME_VALUE
+                        | PITCH_VALUE
+                        | VOLUME
+                        | PITCH
                 ) {
                     c.clear(t.card, 1.);
                 } else {
@@ -842,7 +925,14 @@ impl View {
                             t.secondary,
                         );
                     }
-                    SCHEMES => c.text(r, &name, Font::Strong, LEFT, t.text),
+
+                    SCHEMES => {
+                        for (i, dy) in [2., 5., 8., 4., 6., 2.].iter().enumerate() {
+                            let x = 2. + 3.5 * i as f32;
+                            c.line((x, h / 2. - dy), (x, h / 2. + dy), t.text, 1.6);
+                        }
+                        c.text(Rect(38., 0., w - 38., h), &name, Font::Body, LEFT, t.text);
+                    }
                     VOLUME_LABEL | PITCH_LABEL => {
                         let symbol = if id == VOLUME_LABEL {
                             "\u{e767}"
@@ -889,17 +979,78 @@ impl View {
                         );
                         toggle(c, t, (right - 20., h / 2.), pos, state.hover, state.pressed);
                     }
-                    i if (PACK..PACK + app.schemes.len() as u32).contains(&i) => {
-                        scheme(c, t, r, &app.schemes[(i - PACK) as usize], &name, state);
+                    KEYBOARD => {
+                        art::keyboard(c, r, t, &app.schemes[app.selected()].name, self.key.get())
+                    }
+                    PICKER => {
+                        let bg = if state.hover || state.pressed {
+                            t.control_hot
+                        } else {
+                            t.control
+                        };
+                        c.fill(r, 5., bg);
+                        c.outline(r, 5., t.border, 1.);
+                        c.text(Rect(12., 0., w - 44., h), &name, Font::Body, LEFT, t.text);
+                        c.text(
+                            Rect(w - 29., 0., 18., h),
+                            if self.picking.get() {
+                                "\u{e70e}"
+                            } else {
+                                "\u{e70d}"
+                            },
+                            Font::Tiny,
+                            CENTER,
+                            t.secondary,
+                        );
+                    }
+                    id if self.pack_id(id) => {
+                        let i = (id - PACK) as usize;
+                        let selected = i == app.selected();
+                        let fill = if state.hover || state.pressed {
+                            t.control_hot
+                        } else if selected && !t.contrast {
+                            mix(t.card, t.accent, 12)
+                        } else {
+                            t.card
+                        };
+                        c.fill(r, 5., fill);
+                        c.outline(
+                            r,
+                            5.,
+                            if selected { t.accent } else { t.border },
+                            if selected { 1.5 } else { 1. },
+                        );
+                        if !t.contrast {
+                            let [_, base, other, highlight] = art::finish(&app.schemes[i].name, t);
+                            for (j, color) in [base, other, highlight].iter().enumerate() {
+                                c.fill(
+                                    Rect(12. + 8. * j as f32, h / 2. - 6., 6.5, 12.),
+                                    1.8,
+                                    *color,
+                                );
+                            }
+                        }
+                        c.text(
+                            Rect(46., 0., w - 78., h),
+                            &name,
+                            if selected { Font::Strong } else { Font::Body },
+                            LEFT,
+                            t.text,
+                        );
+                        if selected {
+                            c.text(
+                                Rect(w - 28., 0., 18., h),
+                                "\u{e73e}",
+                                Font::Tiny,
+                                CENTER,
+                                if t.contrast { t.text } else { t.accent },
+                            );
+                        }
                     }
                     _ => button(c, t, r, id, &name, state),
                 }
                 if state.focus {
-                    let edge = if id == HIDE || (t.contrast && state.checked && id >= PACK) {
-                        t.on_accent
-                    } else {
-                        t.text
-                    };
+                    let edge = if id == HIDE { t.on_accent } else { t.text };
                     c.outline(r.inset(3.), 4., edge, 1.75);
                 }
             })
@@ -938,6 +1089,27 @@ unsafe extern "system" fn child_proc(
                 InvalidateRect(hwnd, null(), 0);
                 return result;
             }
+            WM_LBUTTONDOWN if id == KEYBOARD => {
+                let mut b = RECT::default();
+                GetClientRect(hwnd, &mut b);
+                let unit = 96. / view.dpi.get() as f32;
+                let picked = art::hit(
+                    Rect(0., 0., b.right as f32 * unit, b.bottom as f32 * unit),
+                    lp as i16 as f32 * unit,
+                    (lp >> 16) as i16 as f32 * unit,
+                );
+                view.clicked.set(picked);
+                if picked.is_none() {
+                    return 0;
+                }
+            }
+            WM_CAPTURECHANGED if id == KEYBOARD && GetCapture() != hwnd => {
+                // A press dragged outside the keyboard must not affect a later Space key.
+                if GetKeyState(VK_LBUTTON as i32) < 0 {
+                    view.clicked.set(None);
+                }
+            }
+            WM_KEYDOWN if id == KEYBOARD => view.clicked.set(None),
             WM_PAINT => {
                 let mut ps = PAINTSTRUCT::default();
                 let dc = BeginPaint(hwnd, &mut ps);
@@ -1012,31 +1184,46 @@ unsafe extern "system" fn child_proc(
 mod tests {
     use super::*;
     #[test]
-    fn vertical_navigation_skips_empty_cells_and_wraps() {
-        assert_eq!(Layout::adjacent_row(2, 8, true), 6);
-        assert_eq!(Layout::adjacent_row(1, 9, false), 5);
-        for count in 1..=12 {
-            for index in 0..count {
-                let next = Layout::adjacent_row(index, count, true);
-                assert!(next < count);
-                assert_eq!(next % 4, index % 4);
-                assert_eq!(Layout::adjacent_row(next, count, false), index);
+    fn only_character_messages_to_settings_surfaces_are_filtered() {
+        for id in [
+            0,
+            PAUSE,
+            PREVIEW,
+            QUIT,
+            ABOUT,
+            HIDE,
+            STARTUP,
+            VOLUME,
+            PITCH,
+            PICKER,
+            BACK,
+            KEYBOARD,
+            PACK,
+            PACK + 9,
+        ] {
+            for message in [WM_CHAR, WM_DEADCHAR, WM_IME_CHAR] {
+                assert!(is_text_message(message, id));
+                assert!(!is_text_message(message, 998));
+            }
+            for other in [
+                WM_INPUT,
+                WM_KEYDOWN,
+                WM_KEYUP,
+                WM_SYSKEYDOWN,
+                WM_SYSCHAR,
+                WM_COMMAND,
+            ] {
+                assert!(!is_text_message(other, id));
             }
         }
     }
-
     #[test]
-    fn both_sizes_fit_the_grid_above_the_mixer() {
-        for compact in [false, true] {
-            for count in 1..=12 {
-                let layout = Layout::new(count, compact);
-                for index in 0..count {
-                    let (x, y, w, h) = layout.tile(index as i32);
-                    assert!(x >= 24 && x + w <= WIDTH - 24 && y + h < layout.levels_top);
-                }
-                assert!(layout.login_top + layout.row < layout.footer);
-                assert!(layout.height - layout.footer >= 52);
-            }
+    fn settings_and_keyboard_fit_at_both_sizes() {
+        for layout in [Layout::new(true), Layout::new(false)] {
+            assert!(layout.key_top + layout.key_h < layout.levels_top);
+            assert!(layout.levels_top + layout.row * 3 < layout.login_top);
+            assert!(layout.login_top + layout.row < layout.footer);
+            assert!(layout.footer + 52 <= layout.height);
         }
     }
 }

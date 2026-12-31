@@ -138,5 +138,51 @@
         ],
         "non_unique_count": 2,
         "key_audio_map": {}
+    },
+    {
+        "name": "cream",
+        "display_name": "Cream",
+        "files": [
+            "1.wav",
+            "2.wav",
+            "3.wav",
+            "4.wav",
+            "5.wav",
+            "6.wav",
+            "7.wav",
+            "8.wav",
+            "space.wav",
+            "backspace.wav",
+            "enter.wav"
+        ],
+        "non_unique_count": 8,
+        "key_audio_map": {
+            "36": 10,
+            "49": 8,
+            "51": 9
+        }
+    },
+    {
+        "name": "scissor",
+        "display_name": "Scissor",
+        "files": [
+            "1.wav",
+            "2.wav",
+            "3.wav",
+            "4.wav",
+            "5.wav",
+            "6.wav",
+            "7.wav",
+            "8.wav",
+            "space.wav",
+            "backspace.wav",
+            "enter.wav"
+        ],
+        "non_unique_count": 8,
+        "key_audio_map": {
+            "36": 10,
+            "49": 8,
+            "51": 9
+        }
     }
 ]

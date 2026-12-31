@@ -35,6 +35,8 @@ const SAVE: usize = 2;
 const ROUTE: usize = 3;
 const RETRY_TRAY: usize = 4;
 const MOTION: usize = 5;
+const KEY_LIGHT: usize = 6;
+const AUDITION: usize = 7;
 const SHOW: u32 = 101;
 const QUIT: u32 = 102;
 const PAUSE: u32 = 103;
@@ -46,6 +48,8 @@ const HIDE: u32 = 108;
 const ABOUT: u32 = 109;
 const RECONNECT: u32 = 110;
 const BACK: u32 = 111;
+const PICKER: u32 = 112;
+const KEYBOARD: u32 = 113;
 const PACK: u32 = 200;
 const GAIN: u32 = 300;
 const SPEED: u32 = 400;
@@ -82,9 +86,16 @@ impl Language {
 }
 
 fn schemes() -> Result<Vec<AudioScheme>, String> {
-    let list: Vec<AudioScheme> =
+    let mut list: Vec<AudioScheme> =
         serde_json::from_str(include_str!("../../assets/data/schemes.json"))
             .map_err(|e| e.to_string())?;
+    // Keep the shared asset inventory and existing saved IDs stable.
+    list.sort_by_key(|s| match s.name.as_str() {
+        "cream" => 0,
+        "scissor" => 1,
+        "mechanical" => 2,
+        _ => 3,
+    });
     if list.is_empty() {
         Err("No sound schemes".into())
     } else {
@@ -110,6 +121,7 @@ struct App {
     taskbar_created: u32,
     watch: RefCell<Option<endpoints::Watch>>,
     view: view::View,
+    preview_step: Cell<usize>,
 }
 
 impl App {
@@ -157,6 +169,10 @@ impl App {
     }
 
     fn show_page(&self, about: bool) {
+        self.view.set_picker(self, false);
+        if about {
+            self.cancel_preview();
+        }
         if !self.listening.get() && !self.model.borrow().prefs.paused {
             self.update_input();
         }
@@ -170,6 +186,8 @@ impl App {
     }
 
     fn hide(&self) {
+        self.cancel_preview();
+        self.view.set_picker(self, false);
         self.save();
         unsafe {
             if self.has_icon.get() {
@@ -225,7 +243,10 @@ impl App {
             return (l.t("音量为零", "Volume is zero"), false);
         }
         (
-            l.t("运行中 · 系统默认输出", "Active · Default audio output"),
+            l.t(
+                "直接打字或点击键帽试听",
+                "Type here or click a key to listen",
+            ),
             true,
         )
     }
@@ -284,17 +305,21 @@ impl App {
         match id {
             SHOW => self.show(),
             BACK => self.view.set_page(false),
+            2 if self.view.picking.get() => self.view.set_picker(self, false),
             2 if self.view.about.get() => self.view.set_page(false),
             HIDE | 2 => self.hide(), // IDCANCEL / Escape
             QUIT => unsafe {
                 DestroyWindow(self.hwnd);
             },
             PAUSE => {
+                self.cancel_preview();
                 self.change(|m| m.prefs.paused = !m.prefs.paused);
                 self.update_input();
                 self.sync();
             }
-            PREVIEW => self.model.borrow().engine.test_sound(),
+            PICKER => self.view.set_picker(self, !self.view.picking.get()),
+            PREVIEW => self.start_preview(),
+            KEYBOARD => self.audition(self.view.take_key()),
             RECONNECT => {
                 self.update_input();
                 self.reconnect();
@@ -314,14 +339,16 @@ impl App {
             }
             ABOUT => self.show_page(true),
             i if (PACK..PACK + self.schemes.len() as u32).contains(&i) => {
+                self.cancel_preview();
+                self.view.set_picker(self, false);
                 let pack = &self.schemes[(i - PACK) as usize];
                 self.change(|m| {
                     if m.engine.load_bundled_scheme(&pack.name).is_ok() {
                         m.prefs.scheme.clone_from(&pack.name);
-                        m.engine.test_sound();
                     }
                 });
                 self.sync();
+                self.audition(0);
             }
             i if (GAIN..GAIN + GAINS.len() as u32).contains(&i) => {
                 self.set_levels(Some(GAINS[(i - GAIN) as usize] as f32), None)
@@ -333,6 +360,37 @@ impl App {
         }
     }
 
+    fn cancel_preview(&self) {
+        unsafe {
+            KillTimer(self.hwnd, AUDITION);
+        }
+        self.preview_step.set(0);
+    }
+
+    fn audition(&self, key: u8) {
+        self.model.borrow().engine.handle_keydown(key);
+        self.view.flash(key);
+    }
+
+    fn start_preview(&self) {
+        self.view.set_picker(self, false);
+        self.cancel_preview();
+        self.preview_note();
+    }
+
+    fn preview_note(&self) {
+        // A short typing sample including a space and a return.
+        const TAPS: [(u8, u32); 6] = [(0, 103), (32, 88), (49, 160), (4, 93), (8, 147), (36, 0)];
+        let i = self.preview_step.get();
+        let (key, gap) = TAPS[i];
+        self.audition(key);
+        if gap == 0 || unsafe { SetTimer(self.hwnd, AUDITION, gap, None) } == 0 {
+            self.cancel_preview();
+        } else {
+            self.preview_step.set(i + 1);
+        }
+    }
+
     fn handle(&self, msg: u32, wp: usize, lp: isize) -> Option<isize> {
         let hwnd = self.hwnd;
         match msg {
@@ -340,6 +398,11 @@ impl App {
                 if self.listening.get() {
                     if let Some(code) = input::keydown(lp as _) {
                         self.model.borrow().engine.handle_keydown(code);
+                        // Never display input sent to a different app.
+                        if wp == RIM_INPUT as usize && unsafe { GetForegroundWindow() } == self.hwnd
+                        {
+                            self.view.flash(code);
+                        }
                     }
                 }
                 return None; // DefWindowProc must clean up foreground input.
@@ -361,13 +424,15 @@ impl App {
                 // SAFETY: WM_DPICHANGED supplies the suggested monitor rectangle.
                 let r = unsafe { *(lp as *const RECT) };
                 self.view
-                    .layout(self, (wp & 0xffff) as u32, Some((r.left, r.top)));
+                    .layout((wp & 0xffff) as u32, Some((r.left, r.top)));
             }
             WM_TIMER => match wp {
                 REFRESH => self.view.refresh_status(self),
                 SAVE => self.save(),
                 RETRY_TRAY => self.install_icon(),
                 MOTION => self.view.animate(),
+                KEY_LIGHT => self.view.clear_key(),
+                AUDITION if self.preview_step.get() != 0 => self.preview_note(),
                 ROUTE => {
                     unsafe {
                         KillTimer(hwnd, ROUTE);
@@ -529,6 +594,7 @@ fn run_loop() -> Result<(), String> {
     let app = Box::new(App {
         hwnd,
         lang,
+        view: view::View::new(hwnd, lang, schemes.len())?,
         schemes,
         model: RefCell::new(Model { prefs, engine }),
         file,
@@ -538,7 +604,7 @@ fn run_loop() -> Result<(), String> {
         has_icon: Cell::new(false),
         taskbar_created: unsafe { RegisterWindowMessageW(w!("TaskbarCreated")) },
         watch: RefCell::new(None),
-        view: view::View::new(hwnd, lang)?,
+        preview_step: Cell::new(0),
     });
     unsafe {
         SetWindowLongPtrW(

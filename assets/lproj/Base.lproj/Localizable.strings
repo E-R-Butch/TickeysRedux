@@ -56,6 +56,8 @@
 "Cherry_G80_3000" = "Synth Click";
 "Cherry_G80_3494" = "Synth Thock";
 "starwars" = "Synth Space";
+"cream" = "Cream";
+"scissor" = "Scissor";
 
 /* Console */
 "launching" = "Tickeys Redux launching…";

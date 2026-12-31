@@ -11,6 +11,8 @@ Status: **source version 1.0.8; official signing and publication not yet perform
 
 ## Sound-pack changes
 
+**Cream and Scissor add 22 WAVs.** Cream models a softly damped linear switch. Scissor models a short-travel laptop keyboard. Both include eight ordinary key variants and separate Space, Backspace and Return sounds.
+
 **32 WAVs in five packs have changed sound.** Their recording-specific redistribution terms could not be established, so they were replaced entirely with original procedural synthesis. They contain no old recordings, third-party samples, film audio or recordings of real Cherry keyboards. The generator and new WAVs use the project MIT license.
 
 | Existing scheme ID | New displayed scheme |
@@ -21,7 +23,7 @@ Status: **source version 1.0.8; official signing and publication not yet perform
 | `Cherry_G80_3494` | Synth Thock / 合成闷响 |
 | `starwars` | Synth Space / 合成太空 |
 
-Saved scheme selections and key mappings remain compatible. Bubble, Mechanical and Drum retain their 21 existing recordings under CC BY 3.0 or CC0. Attribution, sources, modifications and all 53 WAV hashes are documented in [audio-assets.md](audio-assets.md) and bundled with the App. These terms do not relicense audio in old releases or Git history.
+Saved scheme selections and key mappings remain compatible. Bubble, Mechanical and Drum retain their 21 existing recordings under CC BY 3.0 or CC0. [Audio credits](audio-assets.md) document the sources and modifications. The bundled [manifest](../assets/data/audio-manifest.json) lists hashes for all 75 WAVs. These terms do not relicense audio in old releases or Git history.
 
 ## Build and release integrity
 
@@ -45,4 +47,4 @@ Apple Silicon and macOS 13+ are required. Official releases continue using the s
 
 ## 中文说明
 
-1.0.8 的实现和文档已经进入源码，正式签名与公开发布尚未执行。输入恢复、设置同步、音频队列、关于页面、离线许可证和发布校验均已实现；真实键盘权限和睡眠唤醒仍须实机验收。五套音效的 32 个 WAV 已改为原创合成，另三套 21 个有许可录音保留；旧方案 ID 与映射继续兼容。原签名证书仍由维护者的原签名 Mac 保管，不建立新身份，不购买 Developer ID，也不新增后台联网。
+1.0.8 的实现和文档已经进入源码，正式签名与公开发布尚未执行。输入恢复、设置同步、音频队列、关于页面、离线许可证和发布校验均已实现。真实键盘权限和睡眠唤醒仍须实机验收。奶油轴和剪刀脚新增 22 个合成键声，加上五套音效的 32 个合成替换文件与三套音效的 21 个有许可录音，共 10 套、75 个 WAV。旧方案 ID 与映射继续兼容。原签名证书仍由维护者的原签名 Mac 保管，不建立新身份，不购买 Developer ID，也不新增后台联网。

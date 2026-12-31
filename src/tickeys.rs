@@ -1022,7 +1022,7 @@ mod tests {
                 special += 1;
             }
         }
-        assert_eq!((count, special), (53, 16));
+        assert_eq!((count, special), (75, 22));
     }
 
     #[test]

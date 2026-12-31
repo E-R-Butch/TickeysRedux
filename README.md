@@ -6,7 +6,9 @@ English | [简体中文](README_zh-CN.md) · [Windows](#windows) · [macOS](#mac
 
 ![Tickeys Redux preview](docs/hero.svg)
 
-Tickeys Redux brings [Ying Yuandong's Tickeys](https://github.com/yingDev/Tickeys) to two native desktops. Both versions share the Rust audio engine, volume and pitch controls, and eight sound packs. Choose Bubble, Drum, Mechanical, Synth Click, Synth Thock, Synth Space, Synth Blades or Synth Typewriter.
+Tickeys Redux brings [Ying Yuandong's Tickeys](https://github.com/yingDev/Tickeys) to two native desktops. Both builds share a Rust audio engine, volume and pitch controls, and **10 sound packs**.
+
+Try **Cream** for a soft, deep keystroke or **Scissor** for a crisp laptop tap. Each has eight ordinary key sounds and separate samples for Space, Backspace and Enter. You can also choose Mechanical, Bubble, Drum, Synth Click, Synth Thock, Synth Typewriter, Synth Blades or Synth Space.
 
 Key-down events select local WAV samples. The app never constructs typed text, stores keystrokes or sends them over the network. Playback uses no microphone, telemetry or cloud service.
 
@@ -14,18 +16,19 @@ Key-down events select local WAV samples. The app never constructs typed text, s
 
 ## Windows
 
-Run `Tickeys Redux.exe` on Windows 10 (1607+) or 11 x64. All 53 WAVs are embedded. Keep the `Notices` folder with the executable when redistributing it.
+Run `Tickeys Redux.exe` on Windows 10 (1607+) or 11 x64. All 75 WAVs are embedded. Keep the `Notices` folder with the executable when redistributing it.
 
 The settings window uses native Win32 controls with a Fluent Design appearance drawn by Direct2D and DirectWrite. It follows the Windows theme, accent color and animation settings. On supported Windows 11 systems, the window uses Mica when transparency is enabled. Use Tab to move between controls and the arrow keys to switch sound packs or adjust a slider.
 
 <details>
 <summary>Windows settings preview (Simplified Chinese)</summary>
 
-![Windows settings with Bubble selected](docs/windows-settings.png)
+![Windows settings with the playable Cream keyboard](docs/windows-settings.png)
 
 </details>
 
-- Select a sound to preview it. Adjust volume and pitch (0.25×–2.00×). **Pause** unregisters keyboard input. **Test sound** still works.
+- Click **Sound** to choose a pack. Cream is the default for a fresh Windows profile. Previous selections are preserved. Click individual keys or use **Preview** to hear a short typing sequence. The keyboard highlights physical presses only when the settings window is in front.
+- Adjust volume and pitch (0.25×–2.00×). **Pause** unregisters keyboard input. Manual previews still work.
 - Closing the window keeps the app in the notification area. Click its icon or launch again to open settings. Right-click for quick controls, **Reconnect audio** and **Quit**.
 - The app follows the default playback device. It uses shared-mode WASAPI for effects and falls back to rodio on the same default endpoint if the effects stream cannot open.
 - Windows Raw Input receives keyboard events in the current interactive desktop. Modifier-only presses and releases are silent. The two Enter keys use the Return sound.
@@ -42,7 +45,7 @@ python -X utf8 scripts/package_windows.py
 
 The script prints the executable path under `dist` and its SHA-256. It verifies embedded WAVs and generates notices for the Windows dependency graph. Use `--output "dist\My build"` to choose a fresh directory. The GNU toolchain is also supported with matching MinGW-w64 binutils, GCC and `windres` on PATH. Set `RC` if the resource compiler is elsewhere.
 
-For live verification on Windows 11 with an active audio device, quit any running copy. The first test plays all eight packs and reopens the output. The second starts an isolated tray instance and prompts for four keys in a separate window.
+For live verification on Windows 11 with an active audio device, quit any running copy. The first test plays all 10 packs, checks output after 100 rapid pack selections and verifies the first sound after each of three stream reopens. The second starts an isolated tray instance and prompts for four keys in a separate window.
 
 ```powershell
 cargo test --release --locked --test windows_loopback -- --ignored --nocapture
@@ -68,7 +71,7 @@ On first launch, grant **Input Monitoring** permission when macOS asks. Tickeys 
 - A latest-settings mailbox is separate from the bounded key queue. Schemes decode in the background, overlapping sounds share PCM buffers, and stale key events are discarded.
 - Versioned percentage preferences preserve ambiguous old low values rather than amplifying them. If an old fractional menu setting is too quiet, select the intended volume again.
 - About is localized in English and Simplified Chinese, with five working links; LICENSE and third-party notices open the bundled offline files.
-- **Five packs now use 32 original synthetic WAVs.** Existing scheme IDs and key mappings stay compatible. Bubble, Mechanical and Drum retain 21 licensed recordings. The old Star Wars and real Cherry recordings are not included in v1.0.8. See [asset credits](docs/audio-assets.md).
+- **Cream and Scissor add 22 original synthetic WAVs.** Five other packs use 32 synthesized replacements, including those for the former Star Wars and Cherry packs. Bubble, Mechanical and Drum retain 21 licensed recordings. Existing scheme IDs and key mappings stay compatible. See [asset credits](docs/audio-assets.md).
 - Packaging includes dependency/audio/runtime licenses, checks source and resource identity, and writes each build to a fresh directory. Official releases require an annotated version tag, clean tree and the original pinned certificate.
 
 ### Known limits and acceptance status
@@ -102,7 +105,7 @@ The original public 0.5 source uses OpenAL + libalut; Redux replaces that stack 
 1. Launch `Tickeys Redux.app`
 2. Grant **Input Monitoring** permission when the system prompt appears
 3. Click 🎹 in the menu bar, or open **Preferences**, to:
-   - Switch among all eight sound schemes
+   - Choose a sound pack (10 in the current source build)
    - Adjust volume (25%/50%/75%/100%)
    - Adjust pitch (menu presets 0.5x–2.0x; Preferences 0.25x–2.0x)
 4. Start typing — instant key sounds
@@ -181,4 +184,4 @@ Suggested GitHub topics are listed in [docs/github-metadata.md](docs/github-meta
 
 ## License and Sound Assets
 
-The Redux source code is MIT licensed. Original work by [应元东](https://github.com/yingDev); Redux port by [Sinclair](https://github.com/E-R-Butch). The 21 retained recordings use CC BY 3.0 or CC0; the 32 new synthetic WAVs use the project MIT license. Full [audio provenance](docs/audio-assets.md), [dependency notices](THIRD_PARTY_NOTICES.md), and license texts are bundled for offline access. The checked-in inventory covers 46 Mac dependencies. Windows notices are generated for the selected target. Both packages include runtime notices from the build toolchain.
+The Redux source code is MIT licensed. Original work by [应元东](https://github.com/yingDev). Redux port by [Sinclair](https://github.com/E-R-Butch). The 21 retained recordings use CC BY 3.0 or CC0. The 54 synthetic WAVs use the project MIT license. Full [audio provenance](docs/audio-assets.md), [dependency notices](THIRD_PARTY_NOTICES.md), and license texts are bundled for offline access. The checked-in inventory covers 46 Mac dependencies. Windows notices are generated for the selected target. Both packages include runtime notices from the build toolchain.

@@ -88,6 +88,15 @@ impl Drop for Menu {
     }
 }
 
+fn sound_menu(app: &App) -> Menu {
+    let menu = Menu::new();
+    let selected = app.selected();
+    for (i, pack) in app.schemes.iter().enumerate() {
+        menu.item(PACK + i as u32, &app.lang.pack(pack), i == selected);
+    }
+    menu
+}
+
 fn menu(app: &App) -> Menu {
     let l = app.lang;
     let model = app.model.borrow();
@@ -96,11 +105,7 @@ fn menu(app: &App) -> Menu {
     main.item(SHOW, l.t("打开设置", "Open settings"), false);
     main.item(PAUSE, app.pause_label(), false);
     main.separator();
-    let schemes = Menu::new();
-    for (i, pack) in app.schemes.iter().enumerate() {
-        schemes.item(PACK + i as u32, &l.pack(pack), pack.name == prefs.scheme);
-    }
-    main.sub(l.t("音效方案", "Sound scheme"), schemes);
+    main.sub(l.t("音效方案", "Sound scheme"), sound_menu(app));
     let volume = Menu::new();
     for (i, &gain) in GAINS.iter().enumerate() {
         volume.item(

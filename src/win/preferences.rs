@@ -20,7 +20,7 @@ pub struct Preferences {
 impl Default for Preferences {
     fn default() -> Self {
         Self {
-            scheme: "bubble".into(),
+            scheme: "cream".into(),
             volume_percent: 50.0,
             pitch: 1.0,
             paused: false,

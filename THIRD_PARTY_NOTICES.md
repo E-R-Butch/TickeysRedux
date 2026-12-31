@@ -99,6 +99,8 @@ licensing evidence for the files actually shipped in this version is recorded in
 - [Cherry_G80_3494](data/Cherry_G80_3494/license.txt)
 - [drum](data/drum/_readme_and_license.txt)
 - [starwars](data/starwars/license.txt)
+- [cream](data/cream/license.txt)
+- [scissor](data/scissor/license.txt)
 
 A software repository's license is not treated as proof of permission for
 third-party recordings. Asset provenance and any replacement sounds are

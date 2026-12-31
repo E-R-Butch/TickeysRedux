@@ -42,7 +42,7 @@ impl View {
                 TRAY_HELP,
                 l.t(
                     "关闭窗口后保留在托盘，右键点击托盘图标即可退出。",
-                    "Closing hides the window. Right-click the tray icon to quit.",
+                    "Close to tray. Right-click the tray icon to quit.",
                 ),
             ),
             (
@@ -72,8 +72,8 @@ impl View {
             let mut h = GetWindow(self.hwnd, GW_CHILD);
             while !h.is_null() {
                 let id = GetDlgCtrlID(h) as u32;
-                let visible =
-                    matches!(id, HIDE | QUIT) || matches!(id, BACK | NAME..=NOTICES) == about;
+                let visible = !self.pack_id(id)
+                    && (matches!(id, HIDE | QUIT) || matches!(id, BACK | NAME..=NOTICES) == about);
                 ShowWindow(h, if visible { SW_SHOWNA } else { SW_HIDE });
                 h = GetWindow(h, GW_HWNDNEXT);
             }
@@ -84,12 +84,12 @@ impl View {
 
     pub(super) fn place_about(&self, a: Layout, footer_y: i32) {
         let rows = rows_top(a);
-        self.place(NAME, (24, rows - 79, 560, 38));
-        self.place(VERSION, (24, rows - 37, 560, 20));
+        self.place(NAME, (24, rows - 79, INNER, 38));
+        self.place(VERSION, (24, rows - 37, INNER, 20));
         for id in AUTHOR..=NOTICES {
             self.place(
                 id,
-                (24, rows + (id - AUTHOR) as i32 * (a.row + 5), 560, a.row),
+                (24, rows + (id - AUTHOR) as i32 * (a.row + 5), INNER, a.row),
             );
         }
         self.place(BACK, (24, footer_y, 94, 34));
